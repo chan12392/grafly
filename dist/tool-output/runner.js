@@ -104,6 +104,30 @@ export function judge(payload, env, pinned = pinRuntime(env)) {
     return parsed;
 }
 
+function verifyRewrittenLines(source, rewritten) {
+    const output = lines(rewritten);
+    let next = 0, header;
+    for (const original of source) {
+        if (next === output.length) break;
+        if (header === undefined && original === output[next]) {
+            next++;
+            continue;
+        }
+        // MC may split a path:line:hit into a path header and numbered rows.
+        const separator = /:(?=\d+:)/.exec(original);
+        if (!separator) continue;
+        const path = original.slice(0, separator.index);
+        const hit = original.slice(separator.index + 1);
+        if (output[next] === path + "\n" && output[next + 1] === hit) {
+            header = path;
+            next += 2;
+        } else if (header === path && output[next] === hit) {
+            next++;
+        }
+    }
+    if (next !== output.length) throw new Error("unverified_output_text");
+}
+
 export function applyRanges(text, stream, required = [], focus = []) {
     const source = lines(text);
     if (!Array.isArray(required) || required.length > 64 || required.some(range => !Array.isArray(range)
@@ -111,10 +135,11 @@ export function applyRanges(text, stream, required = [], focus = []) {
         || !Array.isArray(focus) || focus.length > 16 || focus.some(term => typeof term !== 'string' || !term.length || Buffer.byteLength(term) > 256))
         throw new Error("invalid_output_hints");
     // Rewritten-text streams (e.g. lossless search path dedup) carry their
-    // compressed payload directly instead of keep ranges — verified by bytes.
+    // compressed payload directly instead of keep ranges.
     if (stream && typeof stream.text === "string") {
         if (required.length || focus.length) throw new Error("original_ranges_required");
         if (Buffer.byteLength(stream.text) !== stream.output_bytes) throw new Error("invalid_output_bytes");
+        verifyRewrittenLines(source, stream.text);
         return stream.text;
     }
     if (!stream || !Array.isArray(stream.keep)) throw new Error("invalid_ranges");
@@ -297,7 +322,8 @@ export async function runCommand(command, args = [], options = {}) {
             manifest.mc_attempted = true;
             const hints = outputHints(command, args, options);
             const result = (options.judge ?? judge)({ ...input, kind, exit_code: exitCode, complete: true,
-                exit_one_is_result: Boolean(exitMeaning), ...hints }, env, pinned);
+                exit_one_is_result: Boolean(exitMeaning), ...hints,
+                ...(env.GRAFLY_RUN_GOAL !== undefined ? { goal: env.GRAFLY_RUN_GOAL } : {}) }, env, pinned);
             const decision = result.decision;
             manifest.mc_reason_codes = result.reason_codes ?? [];
             manifest.reason = result.reason_codes?.[0] ?? "mc_passthrough";
