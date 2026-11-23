@@ -31,7 +31,7 @@ import { materialsPath } from "../materials/index.js";
 /** Cap on stored answers per context dir — a session re-asks a handful of
  * questions; beyond this the oldest (`ts`) is evicted first. */
 const MAX_ANSWERS = 30;
-const CACHE_VERSION = 5;
+const CACHE_VERSION = 6;
 /** Cache file for a context dir: `<dir>/.cache/answers.json` — the same
  * uncommitted local-cache location the ask sidecar already uses. */
 function answersPath(ctxDir) {

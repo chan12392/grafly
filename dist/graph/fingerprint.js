@@ -3,7 +3,7 @@
  *
  * Every graft retrieval call runs this, so it has to be ~free on the common
  * unchanged path: a walk + one `stat` per source file, no reads, no parsing.
- * Measured at ~3ms for 280 files. Only files whose `(size, mtimeMs)` disagree
+ * Measured at ~3ms for 280 files. Only files whose size or timestamps disagree
  * with the last build's record get read and hashed, which is what keeps a `touch`
  * or a `git checkout` of identical bytes from triggering a pointless rebuild.
  *
@@ -56,7 +56,7 @@ export function readFingerprint(outDir) {
 export function writeFingerprint(outDir, entries, onlyDirs, extensions) {
     const files = {};
     for (const [rel, e] of Object.entries(entries))
-        files[rel] = [e.size, e.mtimeMs, e.hash];
+        files[rel] = [e.size, e.mtimeMs, e.hash, e.ctimeMs ?? null];
     try {
         const record = { version: FINGERPRINT_VERSION, extractor: stamp(), files };
         if (onlyDirs && onlyDirs.length > 0)
@@ -76,7 +76,7 @@ export function alwaysHash() {
     return (process.env.GRAFLY_REFRESH ?? process.env.GRAFT_REFRESH) === "hash";
 }
 /**
- * May a recorded `(size, mtimeMs, hash)` be trusted for the file `f` as it is on
+ * May the recorded file stats be trusted for the file `f` as it is on
  * disk now, without reading it?
  *
  * **The probe's rule only.** `buildGraph` deliberately does not use this: it reads
@@ -84,7 +84,7 @@ export function alwaysHash() {
  * rebuilding; it may not decide what the rebuild itself looks at — otherwise
  * `graft check` (which always re-hashes) can report drift that the `graft build` it
  * recommends then refuses to repair. `GRAFT_REFRESH=hash` is the escape hatch for
- * the probe's blind spot: a same-length edit inside one mtime tick.
+ * filesystems where a same-length edit can also preserve both timestamps.
  *
  * An empty `hash` means the last build never got the bytes — always re-read.
  * A *parse* failure keeps its real hash, so it stays on the fast path: re-reading
@@ -95,7 +95,7 @@ export function statUnchanged(rec, f) {
         return false;
     if (!rec.hash)
         return false;
-    return rec.size === f.size && rec.mtimeMs === f.mtimeMs;
+    return rec.size === f.size && rec.mtimeMs === f.mtimeMs && rec.ctimeMs != null && rec.ctimeMs === f.ctimeMs;
 }
 export function isClean(d) {
     return d.changed.length === 0 && d.added.length === 0 && d.removed.length === 0;
@@ -128,8 +128,8 @@ export function probeDrift(root, outDir) {
             drift.added.push(f.rel);
             continue;
         }
-        const [size, mtimeMs, hash] = print;
-        if (statUnchanged({ size, mtimeMs, hash }, f))
+        const [size, mtimeMs, hash, ctimeMs] = print;
+        if (statUnchanged({ size, mtimeMs, hash, ctimeMs }, f))
             continue;
         // Suspect: confirm by bytes, so a touch (or a checkout that restores the
         // same content) doesn't cost a rebuild. An entry with an empty hash lands

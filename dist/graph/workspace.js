@@ -148,6 +148,7 @@ function prefixPointer(child, pointer, kind) {
 }
 function prefixEvidence(child, hit) {
     return {
+        ...(hit.symbolId ? { symbolId: `${child}/${hit.symbolId}` } : {}),
         ...(hit.related ? { related: hit.related.map(p => `${child}/${p}`) } : {}),
         ...(hit.material ? { pointer: `${child}/${hit.pointer}`, material: { ...hit.material, path: `${child}/${hit.material.path}` } } : {}),
         ...(hit.references ? { references: hit.references.map(r => ({ ...r, pointer: `${child}/${r.pointer}` })) } : {}),

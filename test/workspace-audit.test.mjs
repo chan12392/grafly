@@ -69,6 +69,7 @@ test('workspace exact matches in paths with spaces remain separate across childr
             await federateAskAsync(root, undefined, 'targetTask', { fileTopLock, xerj: false })]) {
             const exact = result.hits.filter(hit => hit.exactSymbol);
             assert.deepEqual(exact.map(hit => hit.pointer), children.map(child => `${child}/${path}:L1-L1`));
+            assert.deepEqual(exact.map(hit => hit.symbolId), children.map(child => `${child}/${path}#targetTask`));
         }
     }
 });
@@ -87,6 +88,7 @@ test('workspace callers supports JSON and caps every matched symbol in text and 
     const text = cli('callers', 'targetTask', '--limit', '1');
     assert.equal(text.status, 0, text.stderr);
     assert.equal((text.stdout.match(/calls ←/g) ?? []).length, 2);
+    assert.match(text.stdout, /calls ← function invokeTask src space\/worker\.js:L2-L2/);
     assert.equal((text.stdout.match(/\+1 more callers/g) ?? []).length, 2);
     const json = cli('callers', 'targetTask', '--limit', '1', '--json');
     assert.equal(json.status, 0, json.stderr);

@@ -87,7 +87,7 @@ export function headerOf(n) {
 export function hitLine(direction, hit, showDepth, quote) {
     const arrow = ARROW[direction];
     const depthTag = showDepth ? ` [depth ${hit.depth}]` : "";
-    const label = hit.node ? `${hit.node.name} (${hit.node.path}:${hit.node.span})` : `${hit.id} (unresolved import)`;
+    const label = hit.node ? `${hit.node.kind} ${hit.node.name} ${hit.node.path}:${hit.node.span}` : `${hit.id} (unresolved import)`;
     const line = `  ${hit.relation} ${arrow} ${label}${depthTag}`;
     return quote ? `${line}\n      ${quote.n}: ${quote.text.trim()}` : line;
 }

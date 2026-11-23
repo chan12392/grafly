@@ -72,7 +72,7 @@ export function listSourceFiles(root, outDir, repoFiles = walkDir(root, readIncl
     }), root, onlyDirs);
 }
 /**
- * {@link listSourceFiles} plus each file's `(size, mtimeMs)` — the currency of
+ * {@link listSourceFiles} plus each file's size and timestamps, shared by
  * both the freshness probe and the extraction cache. Files that vanish between
  * the walk and the stat are dropped (same fail-soft posture as `walkDir`).
  */
@@ -86,7 +86,7 @@ export function listSourceStats(root, outDir, repoFiles, onlyDirs, extensions) {
         catch {
             continue;
         }
-        out.push({ abs, rel: relPosix(root, abs), size: s.size, mtimeMs: s.mtimeMs });
+        out.push({ abs, rel: relPosix(root, abs), size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs });
     }
     return out;
 }

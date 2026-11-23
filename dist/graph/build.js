@@ -144,17 +144,17 @@ export async function buildGraph(dir, opts = {}) {
     await warmGrammarsFor(files.map(f => f.abs));
     const nativeFallback = new Set();
     files.forEach((f, i) => {
-        const rel = f.rel;
+        const { abs, rel, ...stat } = f;
         opts.onProgress?.({ phase: "parse", index: i, total: files.length, file: rel });
         // Depth tier (hand-written, native grammar) if a language claims the file;
         // otherwise the breadth tier (generic tags.scm over a WASM grammar).
-        const { lang, container, generic, standIn, via } = tierOf(f.abs);
+        const { lang, container, generic, standIn, via } = tierOf(abs);
         if (standIn)
             nativeFallback.add(standIn);
-        const label = languageLabelOf(f.abs) ?? container?.name ?? generic?.name ?? "unknown";
+        const label = languageLabelOf(abs) ?? container?.name ?? generic?.name ?? "unknown";
         const cached = priorExtract.files[rel];
         // Every file is read and hashed, every build — only the *parse* is memoized.
-        // The tempting optimization is to trust the probe's `(size, mtimeMs)` and skip
+        // The tempting optimization is to trust the probe's stat and skip
         // the read too, but then `graft build` inherits the probe's blind spot: on a
         // filesystem with coarse mtime granularity, a same-length edit inside the same
         // second is invisible, so `graft check` reports drift (it always re-hashes) and
@@ -164,25 +164,25 @@ export async function buildGraph(dir, opts = {}) {
         // this still skips.
         let source;
         try {
-            source = readSourceFile(f.abs);
+            source = readSourceFile(abs);
         }
         catch (err) {
             const message = `${rel}: ${err instanceof Error ? err.message : String(err)}`;
             errors.push(message);
             // Record it anyway (with the stat we do have) so the freshness probe's
             // fast path doesn't report this file as new on every single query.
-            entries[rel] = { size: f.size, mtimeMs: f.mtimeMs, hash: "", nodes: [], rawEdges: [], error: message };
+            entries[rel] = { ...stat, hash: "", nodes: [], rawEdges: [], error: message };
             return;
         }
         if (source === null) {
             // Unsupported encoding (UTF-16BE) — a skip, never an error: recorded with
             // an empty entry so the freshness probe doesn't treat it as new every run.
-            entries[rel] = { size: f.size, mtimeMs: f.mtimeMs, hash: "", nodes: [], rawEdges: [] };
+            entries[rel] = { ...stat, hash: "", nodes: [], rawEdges: [] };
             return;
         }
         const hash = contentHash(source);
         if (cached && hash === cached.hash && !cached.error && cached.via === via) {
-            entries[rel] = { ...cached, size: f.size, mtimeMs: f.mtimeMs };
+            entries[rel] = { ...cached, ...stat };
             sources.set(rel, source);
             reused++;
             nodes.push(...cached.nodes);
@@ -201,12 +201,12 @@ export async function buildGraph(dir, opts = {}) {
             rawEdges.push(...fileEdges);
             sources.set(rel, source);
             langs.add(label);
-            entries[rel] = { size: f.size, mtimeMs: f.mtimeMs, hash, nodes: fileNodes, rawEdges: fileEdges, via };
+            entries[rel] = { ...stat, hash, nodes: fileNodes, rawEdges: fileEdges, via };
         }
         catch (err) {
             const message = `${rel}: parse failed — ${err instanceof Error ? err.message : String(err)}`;
             errors.push(message);
-            entries[rel] = { size: f.size, mtimeMs: f.mtimeMs, hash, nodes: [], rawEdges: [], error: message, via };
+            entries[rel] = { ...stat, hash, nodes: [], rawEdges: [], error: message, via };
         }
     });
     // Persist the memo BEFORE enrichment, because `enrichGraph` mutates these very
