@@ -302,6 +302,9 @@ are maintained separately; this tree ships only the shared mining module.
 No model is required for `grafly brain note`: it records known rules locally,
 anchored to a graph symbol or marked `--repo-wide`. `grafly brain digest` prints
 the local digest for an agent to review and use with `brain note --file`.
+Supply an optional reason with `--why <text>` or a `why` field in the JSON file.
+Repeating a rule for the same symbol and source updates its wording, reason or
+fingerprint. Answers show current rules first and label stale rules.
 
 ## Morecoffee boundary
 

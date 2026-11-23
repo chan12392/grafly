@@ -134,7 +134,7 @@ test('pulls preserve notes, adopt server copies, and reject superseded or change
     writeLink(dir, link); writeRulesCache(dir, { brainId: 'one', fetchedAt: 0, rules: [] });
     let respond;
     const pending = pullBrain(dir, { home: '', ids: ['agents'], fetchImpl: () => new Promise(resolve => { respond = resolve; }) });
-    addRules(dir, [{ rule: 'arrived during fetch', repoWide: true }], null);
+    addRules(dir, [{ rule: 'arrived during fetch', repoWide: true, why: 'Keep the local reason.' }], null);
     respond({ ok: true, json: async () => ({ anchors: [] }) }); await pending;
     assert.deepEqual(readRulesCache(dir).rules.map(r => r.rule), ['arrived during fetch']);
     assert.match(readFileSync(join(dir, 'AGENTS.md'), 'utf8'), /arrived during fetch/);
@@ -142,6 +142,7 @@ test('pulls preserve notes, adopt server copies, and reject superseded or change
         ({ anchors: [{ rule_id: 'push-server', symbol: '', rule: 'arrived during fetch' }] }) }) });
     assert.equal(readRulesCache(dir).rules.length, 1);
     assert.equal(readRulesCache(dir).rules[0].ruleId, 'push-server');
+    assert.equal(readRulesCache(dir).rules[0].why, 'Keep the local reason.');
     const beforeRemoval = pullBrain(dir, { home: '', ids: ['agents'], fetchImpl: () => new Promise(resolve => { respond = resolve; }) });
     await pullBrain(dir, { home: '', ids: ['agents'], fetchImpl: async () => ({ ok: true, json: async () => ({ anchors: [] }) }) });
     respond({ ok: true, json: async () => ({ anchors: [{ rule_id: 'push-server', symbol: '', rule: 'arrived during fetch' }] }) });

@@ -1222,6 +1222,7 @@ brain
     .argument("[dir]", "target repo directory", ".")
     .option("--symbol <id>", "graph symbol id the rule governs (e.g. src/a.js#foo)")
     .option("--rule <text>", "the rule, one sentence")
+    .option("--why <text>", "the reason for this rule")
     .option("--source <ref>", "attribution: a commit sha, PR number, or URL")
     .option("--repo-wide", "rule applies to the whole repo, not one symbol")
     .option("--file <path>", "JSON file of rules to add: an array, or {anchors:[...]}")
@@ -1246,7 +1247,7 @@ brain
         }
     }
     else if (opts.rule) {
-        entries = [{ rule: opts.rule, symbol: opts.symbol, sourceUrl: opts.source, repoWide: opts.repoWide === true }];
+        entries = [{ rule: opts.rule, why: opts.why, symbol: opts.symbol, sourceUrl: opts.source, repoWide: opts.repoWide === true }];
     }
     else {
         console.error("✗ nothing to add — pass --rule (with --symbol or --repo-wide), or --file");
@@ -1258,13 +1259,13 @@ brain
     const res = addRules(repo, entries, graph);
     for (const r of res.rejected)
         console.error(`✗ ${r.error}${r.symbol ? ` (${r.symbol})` : ""}: ${r.rule}`);
-    if (res.added.length) {
+    if (res.added.length || res.updated.length) {
         const writes = rewriteBrainSections(repo, homedir());
-        console.error(`✓ ${res.added.length} rule(s) noted (${res.total} cached)`);
+        console.error(`✓ ${res.added.length} rule(s) noted, ${res.updated.length} updated (${res.total} cached)`);
         for (const w of writes)
             console.error(`✓ ${w.path} (${w.action})`);
     }
-    if (res.rejected.length && !res.added.length)
+    if (res.rejected.length && !res.added.length && !res.updated.length)
         process.exitCode = 1;
 });
 brain

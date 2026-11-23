@@ -13,6 +13,7 @@ test('mining keeps request, validation, deterministic IDs, source and cap contra
         request = { url, options };
         return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: '```json\n' + JSON.stringify({ anchors: [
             { symbol: 'unknown', rule: 'ignore' }, { symbol: 's', rule: ' keep ', source: '#42', fingerprint: 'untrusted' },
+            { symbol: 's', rule: 'keep', source: '#42', why: ' Preserve the evidence. ' },
             { symbol: 's', rule: 'keep', source: 'abcdef' }, { symbol: 's', rule: 'second', source: 'abcdef' },
             ...Array.from({ length: 70 }, (_, i) => ({ symbol: 's', rule: `rule ${i}`, source: 'invalid source' })),
         ] }) + '\n```' } }] }) };
@@ -29,8 +30,11 @@ test('mining keeps request, validation, deterministic IDs, source and cap contra
     assert.equal(rules[0].rule, 'keep');
     assert.equal(rules[0].fingerprint, 'trusted');
     assert.equal(rules[0].source_url, 'https://github.com/o/r/pull/42');
+    assert.equal(rules[0].why, 'Preserve the evidence.');
     assert.equal(rules[1].source_url, 'https://github.com/o/r/commit/abcdef');
-    assert.equal(rules[2].source_url, undefined);
+    assert.notEqual(rules[0].rule_id, rules[1].rule_id);
+    assert.equal('why' in rules[1], false);
+    assert.equal(rules[3].source_url, undefined);
     assert.match(rules[0].rule_id, /^m_[0-9a-f]{16}$/);
     assert.deepEqual(await mineRules(digest, llm), rules);
 });

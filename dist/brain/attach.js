@@ -16,12 +16,14 @@ export function anchoredRules(rules, graph) {
             continue;
         out.push({
             rule: r.rule,
+            ...(r.why ? { why: r.why } : {}),
             pointer: node.pointer,
             // No recorded fingerprint means the rule was mined before hashing existed
             // (or against a symbol graft could not hash). Unknown is not stale: a
             // false "the code moved" is worse than saying nothing about freshness.
-            stale: r.fingerprint !== '' && r.fingerprint !== node.hash,
+            stale: Boolean(r.fingerprint && r.fingerprint !== node.hash),
             sourceUrl: r.sourceUrl,
+            ...(r.source ? { source: r.source } : {}),
         });
     }
     return out;
@@ -35,9 +37,10 @@ export function anchoredRules(rules, graph) {
  */
 export function rulesForPointers(pointers, rules, graph) {
     const wanted = new Set(pointers), seen = new Set(), out = [];
-    for (const rule of anchoredRules(rules, graph)) {
+    const relevant = anchoredRules(rules, graph).filter(rule => wanted.has(rule.pointer));
+    for (const rule of relevant.sort((a, b) => Number(a.stale) - Number(b.stale))) {
         // The same rule can be mined against two symbols in one answer; show it once.
-        if (!wanted.has(rule.pointer) || seen.has(rule.rule)) continue;
+        if (seen.has(rule.rule)) continue;
         seen.add(rule.rule);
         out.push(rule);
         if (out.length === MAX_ATTACHED_RULES) break;
@@ -59,7 +62,9 @@ export function formatRules(applied) {
     for (const a of applied) {
         const flag = a.stale ? ' (STALE — the code changed since this was decided)' : '';
         lines.push(`- ${a.rule}${flag}`);
-        lines.push(`  ${a.pointer}${a.sourceUrl ? ` · ${a.sourceUrl}` : ''}`);
+        if (a.why) lines.push(`  Why: ${a.why}`);
+        const source = a.sourceUrl || a.source;
+        lines.push(`  ${a.pointer}${source ? ` · ${source}` : ''}`);
     }
     return lines;
 }
