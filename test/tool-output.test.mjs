@@ -12,7 +12,7 @@ import { installOutputHook } from "../dist/tool-output/install.js";
 import { outputContext } from "../dist/tool-output/hook.js";
 // The ambient host may disable or reroute tool output; these tests own that configuration.
 for (const key of Object.keys(process.env))
-    if (key === "GRAFLY_TOOL_OUTPUT" || key === "GRAFLY_NO_TOOL_ROUTE" || key.startsWith("GRAFLY_MC")) delete process.env[key];
+    if (key === "GRAFLY_TOOL_OUTPUT" || key === "GRAFLY_RUN_GOAL" || key === "GRAFLY_NO_TOOL_ROUTE" || key.startsWith("GRAFLY_MC")) delete process.env[key];
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const python = process.env.MC_PYTHON || "python";
@@ -56,7 +56,9 @@ const stubJudge = (payload) => {
 
 test("runner executes once, reduces real unittest output, and retrieves exact raw streams", async () => {
     const f = fixture(); const args = suite(f.dir);
-    const result = await runCommand(python, args, { ...f.options, judge: stubJudge });
+    let payload;
+    const result = await runCommand(python, args, { ...f.options, judge(input) { payload = input; return stubJudge(input); } });
+    assert.equal(Object.hasOwn(payload, "goal"), false);
     assert.equal(result.exit_code, 0); assert.equal(result.verdict, "reduced");
     assert.equal(result.mc_attempted, true);
     assert.deepEqual(result.mc_reason_codes, ["passing_test_details"]);
@@ -88,7 +90,8 @@ test("rewritten-text streams deliver deduped output; manifest keeps only a size 
     mkdirSync(join(f.dir, "data"));
     writeFileSync(join(f.dir, "data", "hits.txt"), Array.from({ length: 300 }, (_, i) => `hit ${i}\n`).join(""));
     const raw = spawnSync("rg", ["-n", "hit", "data"], { cwd: f.dir, encoding: "utf8" }).stdout;
-    const deduped = "data\\hits.txt\n1:hit 0\n2:hit 1\n";  // representative compressed payload
+    const path = join("data", "hits.txt");
+    const deduped = `${path}\n1:hit 0\n2:hit 1\n`;
     const textJudge = () => ({ status: "ok", channel_id: "tool_output", reason_codes: ["search_dedup"],
         decision: { verdict: "reduced", streams: {
             stdout: { text: deduped, output_bytes: Buffer.byteLength(deduped), shown_lines: 2, total_lines: 300, dedup: true },
@@ -109,7 +112,32 @@ test("rewritten-text streams deliver deduped output; manifest keeps only a size 
     const f2 = fixture(); f2.options.cwd = f.dir;
     const liar = await runCommand("rg", ["-n", "hit", "data"], { ...f2.options, judge: lieJudge });
     assert.equal(liar.verdict, "passthrough");
+    assert.equal(liar.reason, "invalid_output_bytes");
     assert.equal(f2.text("stdout"), raw);
+    // Same byte count, real path and identifier, but the hit belongs to line 2.
+    const f3 = fixture(); f3.options.cwd = f.dir;
+    const forged = await runCommand("rg", ["-n", "hit", "data"], { ...f3.options, judge() {
+        const proposal = textJudge();
+        proposal.decision.streams.stdout.text = deduped.replace("1:hit 0", "1:hit 1");
+        return proposal;
+    } });
+    assert.equal(forged.verdict, "passthrough"); assert.equal(forged.reason, "unverified_output_text");
+    assert.deepEqual(f3.data("stdout"), readOutput(forged.id, { archiveDir: f3.options.archiveDir }));
+    assert.equal(f3.text("stdout"), raw); assert.equal(f3.text("stderr"), "");
+});
+
+test("rewritten paths, line numbers and identifiers require evidence in the same stream", () => {
+    const path = "C:\\프로젝트 A\\core.test.js";
+    const source = `${path}:17:loadUser()\r\n${path}:18:saveUser()\r\nother.js:20:dropUser()`;
+    const rewrite = text => applyRanges(source, { text, output_bytes: Buffer.byteLength(text) });
+    const valid = `${path}\n17:loadUser()\r\n18:saveUser()\r\nother.js\n20:dropUser()`;
+    assert.equal(rewrite(valid), valid);
+    for (const changed of [valid.replace("프로젝트 A", "프로젝트 B"), valid.replace(":loadUser", ":loadUsers"),
+        valid.replace("17:", "7:"), valid.replace("other.js\n", ""), `${path}:17:saveUser()\r\n`])
+        assert.throws(() => rewrite(changed), /unverified_output_text/);
+    const wrongGroup = "a.js\n1:x\n2:3:y";
+    assert.throws(() => applyRanges("a.js:1:x\n2:3:y", { text: wrongGroup, output_bytes: wrongGroup.length }), /unverified_output_text/);
+    assert.throws(() => applyRanges("", { text: valid, output_bytes: Buffer.byteLength(valid) }), /unverified_output_text/);
 });
 
 test("GRAFLY_TOOL_OUTPUT=0 disables archiving and reduction entirely", async () => {
@@ -232,13 +260,15 @@ test("original required and literal focus lines survive, including adjacent reta
 
 test("caller ranges and focus reach MC unchanged; an older reduction losing them stays raw and retrievable", async () => {
     const f = fixture(), args = suite(f.dir);
+    const goal = "  실패한 parseFile() 위치\n원문 확인  ";
     let payload;
-    const result = await runCommand(python, args, { ...f.options, required_stdout_ranges: [],
+    const result = await runCommand(python, args, { ...f.options, env: { ...process.env, GRAFLY_RUN_GOAL: goal }, required_stdout_ranges: [],
         required_stderr_ranges: [[100, 101]], focus_terms: ['test_detail_159'],
         judge(input) { payload = input; return stubJudge(input); } });
     assert.deepEqual(payload.required_stdout_ranges, []);
     assert.deepEqual(payload.required_stderr_ranges, [[100, 101]]);
     assert.deepEqual(payload.focus_terms, ['test_detail_159']);
+    assert.equal(payload.goal, goal);
     assert.equal(result.verdict, 'passthrough'); assert.equal(result.reason, 'required_output_omitted');
     assert.equal(f.text('stderr'), payload.stderr);
     assert.equal(readOutput(result.id, { archiveDir: f.options.archiveDir, stream: 'stderr' }).toString(), payload.stderr);

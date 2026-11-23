@@ -34,6 +34,9 @@ not a shell builtin, `.ps1` or Windows `.cmd` script. Do not use this buffered
 runner for interactive/TTY commands. For shell syntax use an explicit shell;
 such commands pass through unreduced.
 
+Set `GRAFLY_RUN_GOAL` to pass a task description verbatim in the optional
+`goal` field of an MC tool-output request. MC 0.6.12 ignores this field.
+
 The `runCommand` API accepts MC's optional `required_stdout_ranges`,
 `required_stderr_ranges` (up to 64 zero-based LF-line `[start,end)` ranges per
 original stream), and `focus_terms` (up to 16 literal strings, 256 UTF-8 bytes
@@ -94,6 +97,10 @@ MoreCoffee checkout is discovered automatically. Isolated Python startup avoids
 importing code from the executed command's working directory. Missing MC,
 timeout, invalid output/ranges or failed archive writes cause raw passthrough;
 the original command is never retried. A missing executable returns 127.
+For rewritten text, Grafly verifies the declared byte count and checks each
+row against the original stream in order. Grouped search hits must match the
+original path, line number and text together. An unverifiable rewrite returns
+both raw streams and records `unverified_output_text`.
 
 Raw data is stored under `~/.grafly/tool-output/<uuid>/` (override with
 `GRAFLY_OUTPUT_DIR`): `stdout.bin`, `stderr.bin`, `manifest.json`. The manifest
