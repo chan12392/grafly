@@ -18,6 +18,25 @@ hunk diffs are stored. Hash receipts require an enclosing index, expire after
 cache lock and atomic writes; contention returns normal content.
 `grafly read --fresh` forces full content in both CLI entrypoints.
 
+`grafly stats [dir]` and `grafly stats [dir] --json` report the repository's
+retained tool-output events alongside the latest session's usage. Estimated
+tokens saved use four UTF-8 bytes per token. Command reductions include the
+receipt overhead, and unchanged Grafly reads include the response header.
+Archive lookups count each successful `grafly output` on a reduced archive
+once, including searches and ranges. Bytes measure the response actually
+returned. Fresh rereads require a matching prior whole-file receipt in the
+same session. The first same-content request after a native denial counts as
+a retry, including a ranged or fresh request. A fresh retry appears in both
+counters. Native pre-tool retries have no observable delivered byte count.
+Lookups on reduced archives created before this accounting are grouped by
+their original working directory, so use `grafly stats <original-cwd>` for them.
+
+The local archive directory holds `retrieval.jsonl` and one rotated generation
+at about 1.5 MiB each, independently of the 20 MiB raw archive budget. Events
+contain only a repository hash, a kind and a byte count. To inspect a custom
+archive directory, set `GRAFLY_OUTPUT_DIR` when running stats. These figures
+cover the retained window and are never sent to telemetry.
+
 See [host routing](MC_HOST_ROUTING.md) for the native read boundary and prior
 multi-host acceptance evidence.
 

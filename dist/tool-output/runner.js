@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { pinRuntime, validatePinned } from "../mc-runtime/runtime.js";
 import { observeComparison, outputItems } from "../mc-runtime/comparison.js";
 import { archiveRoot, startArchive, finishArchive, pruneArchives } from "./retention.js";
+import { commandProject, recordRetrieval } from "./metrics.js";
 
 const LIMIT = 4 * 1024 * 1024;
 const MINIMUM = 4096;
@@ -338,6 +339,7 @@ export async function runCommand(command, args = [], options = {}) {
         } catch { /* Keep the original output on any observation failure. */ }
     }
     if (archived) {
+        if (reduced) manifest.retrieval_project = commandProject(manifest.cwd);
         try { writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx", mode: 0o600 }); }
         catch { archived = false; reduced = null; }
     }
@@ -345,7 +347,9 @@ export async function runCommand(command, args = [], options = {}) {
         stdout.write(reduced.stdout); stderr.write(reduced.stderr);
         const shown = Object.values(manifest.lines).reduce((a, s) => a + s.shown, 0);
         const total = Object.values(manifest.lines).reduce((a, s) => a + s.total, 0);
-        stderr.write(`\n[grafly tool_output: kind=${kind}; ${size} -> ${manifest.output_bytes} bytes; ${shown}/${total} lines; exit=${exitCode}; id=${id}; find details: grafly output ${id} --find '<literal>'; ranges: --stream <stdout|stderr> --start <line> --count <lines>]\n`);
+        const receipt = `\n[grafly tool_output: kind=${kind}; ${size} -> ${manifest.output_bytes} bytes; ${shown}/${total} lines; exit=${exitCode}; id=${id}; find details: grafly output ${id} --find '<literal>'; ranges: --stream <stdout|stderr> --start <line> --count <lines>]\n`;
+        stderr.write(receipt);
+        recordRetrieval(manifest.retrieval_project, "saved", Math.max(0, size - manifest.output_bytes - Buffer.byteLength(receipt)), root);
     } else if (!live) flush();
     // A recognized search exiting 1 with no output is a legitimate no-match,
     // not an execution error — say so explicitly.
@@ -360,7 +364,7 @@ export async function runCommand(command, args = [], options = {}) {
     return { ...manifest, exit_code: exitCode, archive: archived && !expired ? dir : null };
 }
 
-export function readOutput(id, { archiveDir = archiveRoot(), stream = "stdout", start = 1, count } = {}) {
+export function readOutput(id, { archiveDir = archiveRoot(), stream = "stdout", start = 1, count, onVerified } = {}) {
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw new Error("invalid output ID");
     if (!["stdout", "stderr"].includes(stream)) throw new Error("stream must be stdout or stderr");
     if (!Number.isInteger(start) || start < 1 || (count !== undefined && (!Number.isInteger(count) || count < 1))) throw new Error("invalid line range");
@@ -375,6 +379,7 @@ export function readOutput(id, { archiveDir = archiveRoot(), stream = "stdout", 
     }
     if (meta.schema !== "grafly.tool-output.v1" || meta.id !== id || data.length !== meta.streams[stream]?.bytes
         || createHash("sha256").update(data).digest("hex") !== meta.streams[stream]?.sha256) throw new Error("raw output integrity mismatch");
+    onVerified?.(meta);
     if (start === 1 && count === undefined) return data;
     const text = new TextDecoder("utf-8", { fatal: true }).decode(data);
     return Buffer.from(lines(text).slice(start - 1, count === undefined ? undefined : start - 1 + count).join(""));
