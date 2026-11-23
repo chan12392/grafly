@@ -346,7 +346,15 @@ function lexical(query, corpus, limit, graphRank, inPrefix, fileFirst = true, fi
     // (e.g. `TestDownloadStall` matching "download stall") from outranking the
     // source it exercises — the "tests ranked above the actual code" trap.
     const wantsTests = queryWantsTests(query);
-    const testFactor = (path) => (!wantsTests && isTestPath(path) ? TEST_RANK_PENALTY : 1);
+    // A declaration file beside its indexed implementation repeats the same names
+    // without the behavior, so it ranks with the same penalty unless asked for.
+    const wantsDeclarations = /\b(?:d\.[mc]?ts|declarations?|typings?|types?)\b/i.test(query);
+    const indexedFiles = wantsDeclarations ? new Set() : new Set((graph?.nodes ?? []).filter((n) => n.kind === "file").map((n) => n.path));
+    const shadowedDeclaration = (path) => {
+        const m = /\.d\.([mc]?)ts$/.exec(path);
+        return !!m && indexedFiles.has(`${path.slice(0, m.index)}.${m[1]}js`);
+    };
+    const testFactor = (path) => ((!wantsTests && isTestPath(path)) || shadowedDeclaration(path) ? TEST_RANK_PENALTY : 1);
     // ── Pass 1: tokenize every scored field once, and collect per-document token
     // bags so IDF can down-weight words that occur across the whole corpus. `--in`
     // drops a concept unless at least one of its sources falls under the prefix —
@@ -464,7 +472,11 @@ function lexical(query, corpus, limit, graphRank, inPrefix, fileFirst = true, fi
             // A concept is one singleton partition even if two source entries reuse
             // the same slug; include its stable encounter index to prevent accidental
             // grouping by frontmatter alone.
-            selectionGroupOf.set(hit, `concept:${c.slug}:${conceptHits.length}`);
+            // Chunks of one material file share a group, so a long document cannot take
+            // several slots before every other file and document has emitted once.
+            selectionGroupOf.set(hit, c.material?.path
+                ? `material:${c.material.path}`
+                : `concept:${c.slug}:${conceptHits.length}`);
             conceptHits.push(hit);
         }
     }
@@ -829,12 +841,21 @@ function lexical(query, corpus, limit, graphRank, inPrefix, fileFirst = true, fi
     const baselineScored = needsFileQueues
         ? [...conceptHits, ...baselineSymbolHits].sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
         : scored;
-    const conceptGroups = conceptHits.map((hit, index) => ({
-        key: selectionGroupOf.get(hit) ?? `concept:${index}`,
-        hits: [hit],
-        coverage: matchedOf.get(hit) ?? 0,
-        coverageStrong: matchedStrongOf.get(hit) ?? 0,
-    }));
+    const conceptGroupByKey = new Map();
+    for (const [index, hit] of [...conceptHits].sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).entries()) {
+        const key = selectionGroupOf.get(hit) ?? `concept:${index}`;
+        const group = conceptGroupByKey.get(key);
+        if (group)
+            group.hits.push(hit);
+        else
+            conceptGroupByKey.set(key, {
+                key,
+                hits: [hit],
+                coverage: matchedOf.get(hit) ?? 0,
+                coverageStrong: matchedStrongOf.get(hit) ?? 0,
+            });
+    }
+    const conceptGroups = [...conceptGroupByKey.values()];
     const unlockedGroups = [...conceptGroups, ...fileGroups].sort((a, b) => b.hits[0].score - a.hits[0].score ||
         a.hits[0].title.localeCompare(b.hits[0].title));
     const sameHit = (a, b) => a.kind === b.kind && a.pointer === b.pointer && a.title === b.title && a.material?.id === b.material?.id;

@@ -103,3 +103,18 @@ test('native sync prunes generations, preserves live readers and leaves the mani
         if (child.exitCode === null && child.signalCode === null) { child.kill(); await exit; }
     }
 });
+
+test('a missing native binding fails the build without leaving an empty generation', t => {
+    const root = fixture(t), outDir = join(root, '.grafly');
+    const fixtureModule = fileURLToPath(new URL('fixtures/native-unavailable.cjs', import.meta.url));
+    const embedded = new URL('../dist/search/embedded.js', import.meta.url).href;
+    const script = `const { buildEmbedded } = await import(${JSON.stringify(embedded)});
+try { buildEmbedded(${JSON.stringify(outDir)}, { index: 'grafly-${'a'.repeat(20)}-${'b'.repeat(20)}', nodes: 1 }, []); process.exit(2); }
+catch (error) { if (!/Embedded XERJ is unavailable/.test(error.message)) throw error; }`;
+    const result = spawnSync(process.execPath, ['-r', fixtureModule, '--input-type=module', '-e', script], {
+        encoding: 'utf8', windowsHide: true,
+        env: { ...process.env, GRAFLY_TEST_MISSING_NATIVE: `./native/xerj-${process.platform}-${process.arch}.node` } });
+    assert.equal(result.status, 0, result.stderr);
+    const cache = join(outDir, '.cache', 'xerj');
+    assert.deepEqual(existsSync(cache) ? readdirSync(cache) : [], []);
+});

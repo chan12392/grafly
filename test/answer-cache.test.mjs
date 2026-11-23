@@ -137,3 +137,10 @@ test("cli: second identical ask replays from cache; an edit invalidates", () => 
     assert.equal(third.status, 0, third.stderr);
     assert.ok(!third.stdout.includes("cache hit"), "edited repo re-asks");
 });
+
+test("cache keys carry the installed ask code, so an upgrade never replays old rankings", () => {
+    const [engine, query] = JSON.parse(cacheKey("where is x", { limit: 8 }));
+    assert.equal(query, "where is x");
+    assert.match(engine, /(?:^|\|)ask\.js:\d+(?:\.\d+)?:\d+(?:\||$)/);
+    assert.match(engine, /answer-cache\.js:/);
+});

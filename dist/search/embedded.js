@@ -56,12 +56,14 @@ export function buildEmbedded(outDir, state, documents, previous) {
         try { openEmbedded(outDir, previous); return previous.directory; }
         catch { /* A missing/corrupt derived cache is rebuilt before publication. */ }
     }
+    // Resolve the binding first: without it every attempt would leave an empty generation behind.
+    const native = embeddedBinding();
     const value = { ...state, directory: `${state.index}-${randomUUID()}` };
     const path = directory(outDir, value);
     mkdirSync(path, { recursive: true });
-    embeddedBinding().buildIndex(path, JSON.stringify(documents));
+    native.buildIndex(path, JSON.stringify(documents));
     // Open and validate before the caller atomically publishes the manifest; searches reopen it.
-    const reader = new (embeddedBinding().XerjIndex)(path);
+    const reader = new native.XerjIndex(path);
     const count = reader.count;
     reader.close?.();
     if (count !== state.nodes) throw new Error("Incomplete embedded XERJ index");

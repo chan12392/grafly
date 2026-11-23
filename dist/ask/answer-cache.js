@@ -20,6 +20,7 @@
  */
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CACHE_DIR } from "../context/node-file.js";
 import { wiringPath } from "../graph/write.js";
 import { xerjStatePath } from "../search/xerj.js";
@@ -65,8 +66,27 @@ export function saveAnswers(ctxDir, cache) {
 /** The full cache key: the original query plus every option bit that
  * changes the rendered answer, so a `--source`/`--full`/`--limit`/`--in`/
  * `--no-graph-rank`/`--json` variant or Brain override gets its own entry. */
+let engineStamp;
+/** The installed ranking/rendering code: an upgrade or local edit must not replay
+ * answers produced by the previous code, even when no indexed file changed. */
+function askEngineStamp() {
+    if (engineStamp !== undefined)
+        return engineStamp;
+    try {
+        const dir = dirname(fileURLToPath(import.meta.url));
+        engineStamp = readdirSync(dir).filter((name) => name.endsWith(".js")).sort().map((name) => {
+            const s = statSync(join(dir, name));
+            return `${name}:${s.mtimeMs}:${s.size}`;
+        }).join("|");
+    }
+    catch {
+        engineStamp = "";
+    }
+    return engineStamp;
+}
 export function cacheKey(query, opts, repoDir) {
     return JSON.stringify([
+        askEngineStamp(),
         String(query ?? ""),
         Number(opts.limit),
         !!opts.source,
