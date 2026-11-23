@@ -1291,10 +1291,10 @@ brain
 });
 brain
     .command("status")
-    .description("Show local worker state, cached rules and stale anchors")
+    .description("Show local worker state, cached rules, stale anchors and candidate checks")
     .argument("[dir]", "target repo directory", ".")
     .option("--json", "machine-readable output")
-    .action((dir, opts) => {
+    .action(async (dir, opts) => {
     const repo = resolve(dir);
     const { link, rules, fetchedAt } = brainStatus(repo);
     // Resolve every cached rule against the CURRENT graph, so the count of stale
@@ -1303,8 +1303,10 @@ brain
     // the team decided.
     const graph = loadGraphCached(contextDirFor(repo, program.opts().dir));
     const applied = anchoredRules(rules, graph);
+    const { checkCandidates } = await import("./brain/check-candidates.js");
+    const candidates = checkCandidates(repo, rules);
     if (opts.json) {
-        console.log(JSON.stringify({ brainId: link?.brainId ?? null, mode: link?.local ? "local" : link ? "legacy-remote" : null, background: link?.background === true, worker: localBrainState(repo), cached: rules.length, fetchedAt, anchored: applied.length, stale: applied.filter((a) => a.stale).length }, null, 2));
+        console.log(JSON.stringify({ brainId: link?.brainId ?? null, mode: link?.local ? "local" : link ? "legacy-remote" : null, background: link?.background === true, worker: localBrainState(repo), cached: rules.length, fetchedAt, anchored: applied.length, stale: applied.filter((a) => a.stale).length, checkCandidates: candidates }, null, 2));
         return;
     }
     if (!link) {
@@ -1315,6 +1317,9 @@ brain
     const worker = localBrainState(repo);
     if (worker) console.error(`  worker: ${worker.status}${worker.error ? ` — ${worker.error}` : ""}`);
     console.error(`  ${rules.length} rule(s) cached${fetchedAt ? `, updated ${new Date(fetchedAt).toISOString()}` : ""}`);
+    if (candidates.length) console.error(`  ${candidates.length} check candidate(s):`);
+    for (const { rule, suggestedTest } of candidates)
+        console.error(`    - ${rule}\n      suggested test location: ${suggestedTest}`);
     if (!graph) {
         console.error("  no graph yet — run `grafly build` to see which rules still match the code");
         return;
