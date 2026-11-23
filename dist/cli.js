@@ -680,20 +680,25 @@ program
 });
 program
     .command("stats")
-    .description("Show this agent session's grafly-vs-source usage mix and tokens saved")
+    .description("Show session usage and retained local tool-output savings and reread costs")
     .argument(...DIR_ARG)
-    .option("--json", "output the session stats as JSON")
-    .action((dirArg, opts) => {
-    // Reads local session JSON only — no graph, no network. This is how a Cursor
-    // user (no statusline) sees the numbers the Claude Code bar would show, and it
-    // works under DO_NOT_TRACK because it never touches telemetry.
+    .option("--json", "output the stats as JSON")
+    .action(async (dirArg, opts) => {
+    // Session counters and the repository's rotating tool-output log have different windows.
     const dir = queryRoot(dirArg);
     const s = latestSession(dir);
+    const { retrievalStats } = await import("./tool-output/metrics.js");
+    const toolOutput = retrievalStats(dir);
     if (opts.json) {
-        console.log(JSON.stringify(s, null, 2));
+        const stats = s || Object.values(toolOutput).some(Boolean) ? { ...s, toolOutput } : null;
+        console.log(JSON.stringify(stats, null, 2));
         return;
     }
     console.log(formatSessionStats(s));
+    console.log(`tool output (repository, retained events): ~${toolOutput.estimatedSavedTokens} tokens saved`);
+    console.log(`  archive lookups: ${toolOutput.outputRequests} (${toolOutput.outputBytes} bytes returned)`);
+    console.log(`  fresh rereads:   ${toolOutput.freshReads} (${toolOutput.freshBytes} bytes returned)`);
+    console.log(`  retries after an unchanged denial: ${toolOutput.afterDenyRequests}`);
 });
 callersCommand(program)
     .action(async (symbol, dirArg, opts) => {

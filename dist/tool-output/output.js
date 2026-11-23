@@ -1,6 +1,7 @@
 /** Bounded, literal archive lookup. Raw reads remain available for explicit retrieval. */
 import { commandName, lines, readOutput } from "./runner.js";
 import { conditionalRead, commitRead } from "./conditional.js";
+import { projectKey, recordRetrieval } from "./metrics.js";
 import { observeComparison } from "../mc-runtime/comparison.js";
 import { isSensitivePath } from "../util/sensitive-path.js";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -78,7 +79,7 @@ export function searchOutput(id, options = {}) {
     const search = searchOptions(options);
     // Verify ALL selected streams before producing even a partial search result.
     const sources = (stream === undefined ? ["stdout", "stderr"] : [stream]).map(name => {
-        const data = readOutput(id, { archiveDir, stream: name });
+        const data = readOutput(id, { archiveDir, stream: name, onVerified: options.onVerified });
         const source = lines(new TextDecoder("utf-8", { fatal: true }).decode(data));
         const hits = [];
         for (let i = search.start - 1; i < source.length; i++) if (source[i].includes(find)) hits.push(i);
@@ -139,8 +140,10 @@ export function readPath(pathArg, options = {}) {
         const search = searchOptions(options);
         const hits = [];
         for (let i = search.start - 1; i < source.length; i++) if (source[i].includes(options.find)) hits.push(i);
-        return observed(boundedSearch([{ name: full, source, hits }],
-            { ...search, header: `[grafly read ${full}; literal search; start=${search.start}; context=${search.context}]\n` }));
+        const result = boundedSearch([{ name: full, source, hits }],
+            { ...search, header: `[grafly read ${full}; literal search; start=${search.start}; context=${search.context}]\n` });
+        commitRead(conditionalRead(full, text, { whole: false, fresh: options.fresh === true, sessionId: options.sessionId }), Buffer.byteLength(result));
+        return observed(result);
     }
     // Complete lines only — a single line over budget is an explicit refusal,
     // never a silent truncation. The header counts toward maxBytes, same as
@@ -169,10 +172,13 @@ export function readPath(pathArg, options = {}) {
     // qualify for either replay or recording).
     const whole = start === 1 && shown.length === source.length;
     const cond = conditionalRead(full, text, { fresh: options.fresh === true, whole, sessionId: options.sessionId });
-    if (cond.replay !== null) { commitRead(cond); return cond.replay; }
+    if (cond.replay !== null) {
+        commitRead(cond, Buffer.byteLength(cond.replay), bytes + Buffer.byteLength(header(shown.length, bytes)));
+        return cond.replay;
+    }
     const result = header(shown.length, bytes) + shown.join("");
     if (Buffer.byteLength(result) > maxBytes) throw new Error("file metadata exceeds the byte budget; raise --max-bytes");
-    commitRead(cond);
+    commitRead(cond, Buffer.byteLength(result));
     return observed(result);
 }
 
@@ -246,8 +252,17 @@ export function serveReadCommand(command, args = [], { cwd = process.cwd(), sess
 
 // Shared by the public CLI and the lightweight host entry point.
 export function writeOutput(id, options = {}, sinks = process) {
+    let project;
+    const onVerified = meta => {
+        if (meta.verdict !== "reduced") return;
+        if (typeof meta.retrieval_project === "string" && /^[a-f0-9]{64}$/.test(meta.retrieval_project)) project = meta.retrieval_project;
+        // Legacy manifests carry only the command cwd. Hash it without visiting an archive-supplied path.
+        else if (typeof meta.cwd === "string" && meta.cwd) project = projectKey(meta.cwd);
+    };
     if (options.find !== undefined) {
-        sinks.stdout.write(searchOutput(id, options));
+        const result = searchOutput(id, { ...options, onVerified });
+        sinks.stdout.write(result);
+        if (project) recordRetrieval(project, "output", Buffer.byteLength(result), options.archiveDir);
         return;
     }
     if ([options.context, options.maxMatches, options.maxBytes].some(v => v !== undefined)) throw new Error("search options require --find");
@@ -255,6 +270,7 @@ export function writeOutput(id, options = {}, sinks = process) {
         start: integer(options.start, 1, 1, Number.MAX_SAFE_INTEGER, "start"),
         count: options.count === undefined ? undefined : integer(options.count, undefined, 1, Number.MAX_SAFE_INTEGER, "count") };
     const streams = options.stream === undefined ? ["stdout", "stderr"] : [options.stream];
-    const data = streams.map(stream => readOutput(id, { ...range, stream }));
+    const data = streams.map(stream => readOutput(id, { ...range, stream, onVerified }));
     streams.forEach((stream, i) => (options.stream ? sinks.stdout : sinks[stream]).write(data[i]));
+    if (project) recordRetrieval(project, "output", data.reduce((sum, chunk) => sum + chunk.length, 0), options.archiveDir);
 }
