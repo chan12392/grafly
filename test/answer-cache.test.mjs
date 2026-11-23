@@ -8,6 +8,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, utimesSync, rmSync, existsSync }
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import { codeStamp } from "../dist/util/code-stamp.js";
 import { loadAnswers, saveAnswers, cacheKey, stampFiles, indexDeps, lookup, verify, store } from "../dist/ask/answer-cache.js";
 
 const CLI = join(process.cwd(), "dist", "cli.js");
@@ -138,9 +139,9 @@ test("cli: second identical ask replays from cache; an edit invalidates", () => 
     assert.ok(!third.stdout.includes("cache hit"), "edited repo re-asks");
 });
 
-test("cache keys carry the installed ask code, so an upgrade never replays old rankings", () => {
+test("cache keys carry the installed code, so an upgrade never replays old rankings", () => {
     const [engine, query] = JSON.parse(cacheKey("where is x", { limit: 8 }));
     assert.equal(query, "where is x");
-    assert.match(engine, /(?:^|\|)ask\.js:\d+(?:\.\d+)?:\d+(?:\||$)/);
-    assert.match(engine, /answer-cache\.js:/);
+    assert.equal(engine, codeStamp());
+    assert.match(engine, /^[0-9a-f]{24}$/);
 });

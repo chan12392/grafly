@@ -9,6 +9,7 @@ import { createInterface } from "node:readline";
 import { closeIdleEmbedded, embeddedBinding } from "./embedded.js";
 import { packageRoot, searchHome, searchEndpoint, searchConfig, serviceRequest, parseResidentRequest, requestEnv } from "./client.js";
 import { residentCommands, residentFeatures } from "./commands.js";
+import { codeStamp } from "../util/code-stamp.js";
 
 export async function serveSearch({ stdio = false } = {}) {
     const home = searchHome(), endpoint = searchEndpoint();
@@ -29,6 +30,8 @@ export async function serveSearch({ stdio = false } = {}) {
             if (lstatSync(endpoint).isSocket()) unlinkSync(endpoint);
         } catch (error) { if (error.code !== "ENOENT") throw error; }
     }
+    // Taken before loading the search modules: clients compare it to detect a stale resident.
+    const code = codeStamp();
     const token = randomBytes(32).toString("hex");
     let queue = Promise.resolve(), queries = 0, stopping = false, tunnel, retry, activeCommand = null;
     const started = Date.now();
@@ -40,7 +43,7 @@ export async function serveSearch({ stdio = false } = {}) {
     if (config.xerjUrl === "embedded") embeddedBinding();
     const status = () => ({ status: "running", role: "resident-cli", pid: process.pid, queries,
         uptimeSeconds: Math.floor((Date.now() - started) / 1000), rssMiB: Math.round(process.memoryUsage().rss / 1048576),
-        parses: { ...__parseCount }, packageRoot, commands: residentCommands, activeCommand, xerjUrl: config.xerjUrl || null });
+        parses: { ...__parseCount }, packageRoot, code, commands: residentCommands, activeCommand, xerjUrl: config.xerjUrl || null });
     async function execute(request) {
         if (request.action === "status") return status();
         if (request.action === "stop") { stopping = true; return { status: "stopped", pid: process.pid }; }
@@ -117,7 +120,7 @@ export async function serveSearch({ stdio = false } = {}) {
     try { await new Promise((done, fail) => { server.once("error", fail); server.listen(endpoint, done); }); }
     catch (error) { if (error.code === "EADDRINUSE" && !stdio) return; throw error; }
     if (process.platform !== "win32") chmodSync(endpoint, 0o600);
-    writeFileSync(join(home, "state.json"), JSON.stringify({ protocol: 1, token, pid: process.pid, packageRoot, commands: residentCommands, features: residentFeatures }), { mode: 0o600 });
+    writeFileSync(join(home, "state.json"), JSON.stringify({ protocol: 1, token, pid: process.pid, packageRoot, code, commands: residentCommands, features: residentFeatures }), { mode: 0o600 });
     server.on("error", (error) => { console.error(error.message); shutdown(); process.exitCode = 1; });
     process.once("SIGINT", shutdown); process.once("SIGTERM", shutdown);
     if (config.xerjUrl !== "embedded" && config.oracleHost && config.xerjPort) {

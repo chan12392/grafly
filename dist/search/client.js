@@ -1,5 +1,7 @@
 import { connect } from "node:net";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { codeStamp } from "../util/code-stamp.js";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -69,11 +71,28 @@ export async function parseResidentRequest(argv, cwd = process.cwd()) {
     catch { return null; }
     return request;
 }
-export async function tryResidentSearch(argv) {
+/** Restart a resident that still runs code from before an upgrade or edit, at most
+ * once a minute across concurrent clients; the caller answers locally meanwhile. */
+export function restartStaleResident() {
+    const marker = join(searchHome(), "restart.lock");
+    try { if (Date.now() - statSync(marker).mtimeMs < 60000) return false; } catch { /* no recent restart */ }
+    try { writeFileSync(marker, String(process.pid)); } catch { return false; }
+    const entry = fileURLToPath(new URL("../entry.js", import.meta.url));
+    const child = spawn(process.execPath, [entry, "daemon", "restart"], { detached: true, stdio: "ignore", windowsHide: true });
+    child.on("error", () => {});
+    child.unref();
+    return true;
+}
+export async function tryResidentSearch(argv, { restart = restartStaleResident } = {}) {
     const saved = state();
     if (process.env.GRAFLY_NO_DAEMON === "1" || !saved || !argv.some((a) => residentCommands.includes(a))) return false;
     const request = await parseResidentRequest(argv);
     if (!request) return false;
+    // A resident keeps the modules it loaded at startup; never let it answer with old code.
+    if (saved.packageRoot === packageRoot && saved.code !== codeStamp()) {
+        restart();
+        return false;
+    }
     // Old services cannot accept a newly routed mutating command. Fall back
     // before delivery, rather than guessing after an interrupted build.
     if (["build", "callers"].includes(request.command) && !saved.commands?.includes(request.command)) return false;
