@@ -1,7 +1,6 @@
 import { type ExtractEntry } from "./extract-cache.js";
 export declare const FINGERPRINT_PREFIX = "fingerprint";
-/** `[size, mtimeMs, hash]` — positional to keep the file small. */
-type Print = [number, number, string];
+type Print = [size: number, mtimeMs: number, hash: string, ctimeMs?: number | null];
 export interface Fingerprint {
     version: number;
     /** The extractor that produced the graph these prints describe — the same stamp
@@ -40,7 +39,7 @@ export declare function writeFingerprint(outDir: string, entries: Record<string,
 /** `GRAFT_REFRESH=hash` — never trust a stat, confirm every file by its bytes. */
 export declare function alwaysHash(): boolean;
 /**
- * May a recorded `(size, mtimeMs, hash)` be trusted for the file `f` as it is on
+ * May the recorded file stats be trusted for the file `f` as it is on
  * disk now, without reading it?
  *
  * **The probe's rule only.** `buildGraph` deliberately does not use this: it reads
@@ -48,7 +47,7 @@ export declare function alwaysHash(): boolean;
  * rebuilding; it may not decide what the rebuild itself looks at — otherwise
  * `graft check` (which always re-hashes) can report drift that the `graft build` it
  * recommends then refuses to repair. `GRAFT_REFRESH=hash` is the escape hatch for
- * the probe's blind spot: a same-length edit inside one mtime tick.
+ * filesystems where a same-length edit can also preserve both timestamps.
  *
  * An empty `hash` means the last build never got the bytes — always re-read.
  * A *parse* failure keeps its real hash, so it stays on the fast path: re-reading
@@ -57,10 +56,12 @@ export declare function alwaysHash(): boolean;
 export declare function statUnchanged(rec: {
     size: number;
     mtimeMs: number;
+    ctimeMs?: number | null;
     hash: string;
 }, f: {
     size: number;
     mtimeMs: number;
+    ctimeMs?: number;
 }): boolean;
 export declare function isClean(d: Drift): boolean;
 export declare function driftCount(d: Drift): number;

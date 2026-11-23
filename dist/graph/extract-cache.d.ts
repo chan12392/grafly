@@ -4,6 +4,7 @@ export declare const EXTRACT_CACHE_PREFIX = "extract";
 export interface ExtractEntry {
     size: number;
     mtimeMs: number;
+    ctimeMs?: number;
     /** sha256 of the file's bytes — the same value as its `kind:"file"` node's `body_hash`. */
     hash: string;
     nodes: NodeV1[];

@@ -6,6 +6,14 @@ export interface AskHit {
     material?: import("../materials/index.js").MaterialProvenance;
     references?: import("../materials/index.js").MaterialReference[];
     title: string;
+    /** Resolved graph node ID. The structural title retains the neighbour's bare name. */
+    symbolId?: string;
+    symbolKind?: NodeV1["kind"];
+    /** File hits keep a bare pointer so --source only inlines definitions. */
+    fileSpan?: string;
+    /** One resolved direct call in each available direction, by display name. */
+    caller?: string;
+    callee?: string;
     /** A `file` or `file:Lx-Ly` pointer the agent can open directly. */
     pointer: string;
     snippet: string;

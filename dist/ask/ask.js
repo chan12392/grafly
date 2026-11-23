@@ -249,6 +249,7 @@ function structural(query, graph, limit, inPrefix) {
         const node = byId.get(other);
         hits.push({
             kind: outgoing ? "callee" : "caller",
+            ...(node ? { symbolId: node.id, symbolKind: node.kind } : {}),
             title: node ? node.name : other, // unresolved import target → raw module string
             pointer: node ? `${node.path}:${node.span}` : other,
             snippet: node?.summary?.split("\n")[0].trim() ?? node?.signature ?? "",
@@ -468,7 +469,16 @@ function lexical(query, corpus, limit, graphRank, inPrefix, fileFirst = true, fi
         }
     }
     // ── Symbols (wiring graph): lexical score per node, keyed by id ──
-    const byId = new Map((graph?.nodes ?? []).map((n) => [n.id, n]));
+    const byId = new Map(graphNodes.map((n) => [n.id, n]));
+    // One resolved call in each direction fits beside a hit, including when --in narrows the graph.
+    const caller = new Map();
+    const callee = new Map();
+    for (const { relation, source, target } of graph?.edges ?? []) {
+        if (relation !== "calls" || !byId.has(source) || !byId.has(target))
+            continue;
+        if (!caller.has(target)) caller.set(target, byId.get(source).name);
+        if (!callee.has(source)) callee.set(source, byId.get(target).name);
+    }
     const bodyLen = (m) => {
         let s = 0;
         for (const v of m.values())
@@ -489,6 +499,10 @@ function lexical(query, corpus, limit, graphRank, inPrefix, fileFirst = true, fi
             return null;
         const hit = {
             kind: "symbol",
+            symbolId: id,
+            ...(n.kind === "file" ? { fileSpan: n.span } : {}),
+            ...(caller.has(id) ? { caller: caller.get(id) } : {}),
+            ...(callee.has(id) ? { callee: callee.get(id) } : {}),
             title: `${n.name} · ${n.kind}`,
             pointer: n.kind === "file" ? n.path : `${n.path}:${n.span}`,
             snippet: n.summary?.split("\n")[0].trim() ?? n.signature ?? "",
@@ -1232,7 +1246,7 @@ export function formatAsk(r) {
     if (r.mode === "structural") {
         for (const h of r.hits) {
             const tail = h.snippet ? ` — ${h.snippet}` : "";
-            lines.push(`- ${h.title}  ${h.pointer}  (${h.relation})${tail}`);
+            lines.push(`- ${h.symbolKind ? h.symbolKind + " " : ""}${h.title} ${h.pointer} (${h.relation})${tail}`);
             if (h.code)
                 lines.push("", "```", h.code, "```", "");
         }
@@ -1242,8 +1256,14 @@ export function formatAsk(r) {
             // Multi-scope results label each hit with its sub-project (root scope
             // "" stays unlabeled) so a reviewer can tell WHICH codebase answered.
             const label = r.scopes && h.scope ? `[${h.scope}/] ` : "";
-            lines.push(`${i + 1}. ${label}${h.title}  [${h.kind}]`);
-            lines.push(`   ${h.pointer}`);
+            if (h.kind === "symbol") {
+                const calls = (h.caller ? ` ← ${h.caller}` : "") + (h.callee ? ` → ${h.callee}` : "");
+                const pointer = h.fileSpan ? `${h.pointer}:${h.fileSpan}` : h.pointer;
+                lines.push(`${i + 1}. ${label}${h.title} ${pointer}${calls}`);
+            } else {
+                lines.push(`${i + 1}. ${label}${h.title}  [${h.kind}]`);
+                lines.push(`   ${h.pointer}`);
+            }
             if (h.snippet)
                 lines.push(`   ${h.snippet}`);
             if (h.related?.length)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { ask } from '../dist/ask/ask.js';
+import { ask, formatAsk } from '../dist/ask/ask.js';
 import { federateAsk } from '../dist/graph/workspace.js';
 import { writeGraph } from '../dist/graph/write.js';
 import { writeAskIndex } from '../dist/ask/index-file.js';
@@ -135,7 +135,35 @@ test('structural callers keep the neighbour instead of promoting the subject', (
     const r = ask(root, 'who calls writeSession');
     assert.equal(r.mode, 'structural');
     assert.equal(r.hits[0].title, 'saveChanges');
+    assert.equal(r.hits[0].symbolId, caller.id);
+    assert.match(formatAsk(r), /function saveChanges src\/save\.js:L1-L1 \(calls\)/);
     assert.equal(r.hits.some((h) => h.exactSymbol), false);
+});
+
+test('name lookup previews one resolved call per direction within the selected scope', (t) => {
+    const root = fixture(t);
+    const target = node('writeSession'), caller = node('saveChanges', 'src/save.js');
+    const callee = node('flush', 'src/flush.js'), outside = node('other', 'test/setup.js');
+    const edges = [
+        { source: outside.id, target: target.id, relation: 'calls' },
+        { source: target.id, target: outside.id, relation: 'references' },
+        { source: target.id, target: 'missing', relation: 'calls' },
+        { source: caller.id, target: target.id, relation: 'calls' },
+        { source: target.id, target: callee.id, relation: 'calls' },
+    ];
+    build(root, [target, caller, callee, outside], { edges });
+    const r = ask(root, 'writeSession', { limit: 1, in: 'src' });
+    assert.equal(r.hits.length, 1);
+    assert.equal(r.hits[0].symbolId, target.id);
+    assert.match(formatAsk(r), /writeSession · function src\/state\.js:L1-L1 ← saveChanges → flush/);
+});
+
+test('file results display their extent and retain the whole-file pointer', (t) => {
+    const root = fixture(t);
+    build(root, [node('cache.js', 'src/cache.js', 1, { kind: 'file', span: 'L1-L80' })]);
+    const r = ask(root, 'cache');
+    assert.equal(r.hits[0].pointer, 'src/cache.js');
+    assert.match(formatAsk(r), /cache\.js · file src\/cache\.js:L1-L80/);
 });
 
 test('production definitions lead same-name tests; an explicit test query keeps tests eligible', (t) => {

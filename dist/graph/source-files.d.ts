@@ -31,9 +31,10 @@ export interface SourceStat {
     rel: string;
     size: number;
     mtimeMs: number;
+    ctimeMs: number;
 }
 /**
- * {@link listSourceFiles} plus each file's `(size, mtimeMs)` — the currency of
+ * {@link listSourceFiles} plus each file's size and timestamps, shared by
  * both the freshness probe and the extraction cache. Files that vanish between
  * the walk and the stat are dropped (same fail-soft posture as `walkDir`).
  */
