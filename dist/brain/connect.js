@@ -4,6 +4,7 @@
  */
 import { readLink, writeLink, fetchRules, writeRulesCache, readRulesCache, baseUrlFor, brainIdentity, withBrainLock } from './link.js';
 import { writeBrainSections } from './wire.js';
+import { ruleKey } from './rules.js';
 import { basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 /**
@@ -93,11 +94,16 @@ async function fetchAndApply(repo, link, opts, writes = []) {
             };
         }
         // Notes remain local until a response actually contains their server copy.
-        const seen = new Set(rules.map(r => r.rule.trim()));
+        const received = new Map(rules.map(r => [ruleKey(r), r]));
         for (const note of cache.rules) {
-            if (!(note.rule_id ?? note.ruleId ?? '').startsWith('note-') || seen.has(note.rule.trim())) continue;
-            rules.push(note);
-            seen.add(note.rule.trim());
+            const key = ruleKey(note);
+            const copy = received.get(key);
+            if (copy) {
+                if (!copy.why && note.why) copy.why = note.why;
+            } else if ((note.rule_id ?? note.ruleId ?? '').startsWith('note-')) {
+                rules.push(note);
+                received.set(key, note);
+            }
         }
         writeRulesCache(repo, { brainId: link.brainId, fetchedAt: Date.now(), rules }, link);
         writes.push(...writeBrainSections(repo, opts.home, rules, basename(repo), opts.ids));

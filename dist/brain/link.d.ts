@@ -21,6 +21,9 @@ export interface BrainRule {
     /** The symbol's body hash when the rule was mined; '' when unrecorded. */
     fingerprint: string;
     rule: string;
+    why?: string;
+    /** Commit or PR reference when a local digest has no repository URL. */
+    source?: string;
     /** Deep link to the commit or pull request that established it. */
     sourceUrl?: string;
 }

@@ -16,11 +16,13 @@ import type { BrainRule } from './link.js';
 /** One rule, resolved against the current graph. */
 export interface AppliedRule {
     rule: string;
+    why?: string;
     /** The symbol it governs, as a `path:span` pointer the agent can open. */
     pointer: string;
     /** True when the symbol's body hash no longer matches what the rule was mined at. */
     stale: boolean;
     sourceUrl?: string;
+    source?: string;
 }
 /** Most rules to attach to one answer. */
 export declare const MAX_ATTACHED_RULES = 6;

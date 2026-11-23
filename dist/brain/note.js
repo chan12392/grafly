@@ -15,6 +15,8 @@
  *                        that rewrites the cache does not silently lose them
  */
 import { basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { ruleKey, reasonField } from './rules.js';
 import { readLink, writeLink, readRulesCache, writeRulesCache, baseUrlFor, brainIdentity, withBrainLock } from './link.js';
 import { writeBrainSections } from './wire.js';
 
@@ -30,7 +32,7 @@ export function ensureLocalBrain(repo) {
 }
 
 /**
- * Append rules to the local cache. `entries` are {rule, symbol?, sourceUrl?,
+ * Upsert rules in the local cache. `entries` are {rule, why?, symbol?, sourceUrl?,
  * repoWide?}; a symbol is validated against the graph so its body hash becomes
  * the fingerprint — the note self-invalidates when the code moves, same as a
  * mined rule. repoWide rules carry symbol "" and are delivered through the
@@ -41,17 +43,14 @@ export function addRules(repo, entries, graph) {
         const byId = new Map((graph?.nodes ?? []).map((n) => [n.id, n]));
         const { link } = ensureLocalBrain(repo);
         const cache = readRulesCache(repo, link) ?? { brainId: link.brainId, fetchedAt: 0, rules: [] };
-        const seen = new Set(cache.rules.map((r) => r.rule.trim()));
+        const existing = new Map(cache.rules.map(r => [ruleKey(r), r]));
         const added = [];
+        const updated = [];
         const rejected = [];
         for (const e of entries) {
             const rule = String(e?.rule ?? "").trim();
             if (!rule) {
                 rejected.push({ rule: e?.rule ?? null, error: "empty rule" });
-                continue;
-            }
-            if (seen.has(rule)) {
-                rejected.push({ rule, error: "duplicate of an existing rule" });
                 continue;
             }
             const symbol = e?.repoWide ? "" : String(e?.symbol ?? "").trim();
@@ -68,21 +67,29 @@ export function addRules(repo, entries, graph) {
                 }
                 fingerprint = node.body_hash ?? "";
             }
-            seen.add(rule);
-            added.push({
-                rule_id: `note-${Date.now().toString(36)}-${added.length}`,
-                symbol,
-                fingerprint,
-                rule,
-                sourceUrl: e?.sourceUrl || e?.source_url || undefined,
-            });
+            const sourceUrl = e.sourceUrl || e.source_url;
+            const note = { symbol, fingerprint, rule, ...reasonField(e.why) };
+            if (typeof sourceUrl === 'string' && sourceUrl.trim()) note.sourceUrl = sourceUrl.trim();
+            else if (typeof e.source === 'string' && e.source.trim()) note.source = e.source.trim();
+            const key = ruleKey(note);
+            const prior = existing.get(key);
+            if (!prior) {
+                note.rule_id = `note-${randomUUID()}`;
+                added.push(note);
+                existing.set(key, note);
+            } else if (prior.rule !== rule || prior.fingerprint !== fingerprint || (note.why && prior.why !== note.why)) {
+                Object.assign(prior, note);
+                updated.push(prior);
+            } else {
+                rejected.push({ rule, error: "duplicate of an existing rule" });
+            }
         }
-        if (added.length) {
+        if (added.length || updated.length) {
             cache.rules = cache.rules.concat(added);
             cache.fetchedAt = Date.now();
             writeRulesCache(repo, cache);
         }
-        return { added, rejected, total: cache.rules.length };
+        return { added, updated, rejected, total: cache.rules.length };
     });
 }
 

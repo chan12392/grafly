@@ -14,6 +14,8 @@ import { addRules } from '../dist/brain/note.js';
 import { buildLocalDigest } from '../dist/brain/push.js';
 import { configureLocalBrain, localBrainState, mineLocalBrain, scheduleLocalBrain, MINING_INTERVAL_MS } from '../dist/brain/local.js';
 import { executeSearch } from '../dist/search/request.js';
+import { formatRules, rulesForPointers } from '../dist/brain/attach.js';
+import { renderBrainSection } from '../dist/brain/wire.js';
 
 const cli = fileURLToPath(new URL('../dist/entry.js', import.meta.url));
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) =>
@@ -90,7 +92,7 @@ test('mining merges concurrent notes, validates anchors and reuses an unchanged 
     const model = { async create() {
         calls++;
         addRules(f.root, [{ rule: 'A concurrent local note', repoWide: true }], f.graph);
-        return { text: JSON.stringify({ anchors: [{ symbol: f.symbol.id, rule: 'Keep work deterministic', source: 'abcdef', fingerprint: 'fake' },
+        return { text: JSON.stringify({ anchors: [{ symbol: f.symbol.id, rule: 'Keep work deterministic', why: 'Callers replay these results.', source: 'abcdef', fingerprint: 'fake' },
             { symbol: 'missing', rule: 'Must be rejected' }] }) };
     } };
     const result = await mineLocalBrain(f.root, { model, home: f.home });
@@ -99,13 +101,78 @@ test('mining merges concurrent notes, validates anchors and reuses an unchanged 
     assert.equal(rules.length, 2);
     assert.equal(rules[1].fingerprint, f.symbol.body_hash);
     assert.equal(rules[1].sourceUrl, undefined);
-    assert.match(readFileSync(join(f.root, 'AGENTS.md'), 'utf8'), /Keep work deterministic/);
+    assert.equal(rules[1].source, 'abcdef');
+    assert.match(readFileSync(join(f.root, 'AGENTS.md'), 'utf8'), /Keep work deterministic.*Why: Callers replay these results/);
     assert.equal((await mineLocalBrain(f.root, { background: true, model, home: f.home })).status, 'unchanged');
     assert.equal(calls, 1);
     const query = await executeSearch({ command: 'ask', query: 'work', dir: f.root,
         opts: { readOnly: true, refresh: false, xerj: false, json: true, source: true } });
     assert.equal(query.exitCode, 0, query.stderr);
     assert.match(query.stdout, /Keep work deterministic/);
+    assert.match(query.stdout, /Callers replay these results/);
+    const revised = await mineLocalBrain(f.root, { home: f.home, model: { async create() {
+        return { text: JSON.stringify({ anchors: [{ symbol: f.symbol.id, rule: 'Keep  work deterministic.', source: 'abcdef' }] }) };
+    } } });
+    assert.equal(revised.added, 0);
+    const stored = readRulesCache(f.root).rules[1];
+    assert.equal(stored.ruleId, rules[1].ruleId);
+    assert.equal(stored.why, rules[1].why);
+});
+
+test('note CLI and file updates preserve provenance, anchor, ID and existing reasons', async t => {
+    const f = await fixture(t);
+    const args = ['brain', 'note', f.root];
+    const initial = run([...args, '--repo-wide', '--rule', 'Keep local notes.', '--source', 'ref', '--why', 'Works offline.']);
+    assert.equal(initial.status, 0, initial.stderr);
+    const original = readRulesCache(f.root).rules[0];
+    assert.equal(original.why, 'Works offline.');
+    const file = join(f.root, 'notes.json');
+    writeFileSync(file, JSON.stringify({ anchors: [
+        { repoWide: true, rule: 'keep  local notes', source: 'ref', why: 'Supports offline edits.' },
+        { repoWide: true, rule: 'Keep local notes.', source: 'another' },
+        { symbol: f.symbol.id, rule: 'Keep local notes.', source: 'ref' },
+    ] }));
+    const imported = run([...args, '--file', file]);
+    assert.equal(imported.status, 0, imported.stderr);
+    const rules = readRulesCache(f.root).rules;
+    assert.equal(rules.length, 3);
+    assert.equal(rules[0].rule_id, original.rule_id);
+    assert.equal(rules[0].why, 'Supports offline edits.');
+    assert.ok(rules.slice(1).every(r => !('why' in r)));
+});
+
+test('instruction export folds cited paraphrases while retaining distinct decisions and source anchors', () => {
+    const rules = [
+        { rule: 'Never truncate ambiguous symbol candidates with --top when the circuit abstains.', symbol: 'a#f', sourceUrl: 'commit' },
+        { rule: 'Preserve all ambiguous symbol candidates when the circuit abstains, even if a top-match limit was requested.', symbol: 'b#g', sourceUrl: 'commit' },
+        { rule: 'Log the circuit verdict.', symbol: 'b#g', sourceUrl: 'commit' },
+        { rule: 'Log the circuit verdict.', symbol: 'b#g', sourceUrl: 'different' },
+    ];
+    const text = renderBrainSection(rules, 'fixture');
+    assert.equal(text.match(/^- /gm).length, 3);
+    assert.match(text, /Never truncate/);
+    assert.match(text, /verdict\. \(different\)/);
+    assert.equal(rules.length, 4);
+    const decisions = [
+        'Enable shared result caching for all verified requests from authenticated local clients.',
+        'Disable shared result caching for new requests from authenticated local clients until rollout.',
+        'Keep shared result caching at 5 entries for all authenticated local clients.',
+        'Keep shared result caching below 10 entries for sessions with authenticated local clients.',
+    ].map(rule => ({ rule, symbol: 'a#f', sourceUrl: 'one-commit' }));
+    assert.equal(renderBrainSection(decisions, 'fixture').match(/^- /gm).length, 4);
+});
+
+test('ask prefers fresh anchors before deduplicating and limiting, and still serves stale rules', () => {
+    const graph = { nodes: [{ id: 'A', path: 'a', span: '1', body_hash: 'now' }] };
+    const rules = Array.from({ length: 7 }, (_, i) => ({ rule: 'Rule ' + i, symbol: 'A', fingerprint: 'old' }));
+    rules.push({ rule: 'Rule 0', symbol: 'A', fingerprint: 'now', why: 'Current evidence.' });
+    rules.push({ rule: 'Legacy', symbol: 'A', fingerprint: '' });
+    const attached = rulesForPointers(['a:1'], rules, graph);
+    assert.deepEqual(attached.map(r => r.rule), ['Rule 0', 'Legacy', 'Rule 1', 'Rule 2', 'Rule 3', 'Rule 4']);
+    assert.deepEqual(attached.map(r => r.stale), [false, false, true, true, true, true]);
+    assert.match(formatRules(attached).join('\n'), /Why: Current evidence\./);
+    assert.equal('why' in attached[1], false);
+    assert.equal(rules.length, 9);
 });
 
 test('overlapping mining is excluded and disabling discards an in-flight result', async t => {

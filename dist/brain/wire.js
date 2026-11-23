@@ -17,8 +17,72 @@ import { join } from 'node:path';
 import { HOSTS, detectHosts } from '../hosts/registry.js';
 import { upsertSection, removeSection, BRAIN_MARKERS } from '../hosts/sections.js';
 import { statSync } from 'node:fs';
+import { normalizedRule, ruleKey } from './rules.js';
 /** How many rules go into an instruction file. */
 const MAX_FILE_RULES = 40;
+
+// Cross-symbol paraphrases are a presentation decision only. Keep the original
+// anchors for ask/status. Require a shared citation and two distinct phrases
+// from it; a commit can establish several completely different rules.
+function sharesPhrases(left, right) {
+    // Similar subjects alone cannot distinguish, e.g., enabling from disabling
+    // a cache. Limit paraphrase matching to equivalent leading actions.
+    const action = text => text.toLowerCase().replace(/^never truncate\b/u, 'preserve')
+        .replace(/^favor\b/u, 'rank').replace(/^run\b/u, 'apply').match(/^\p{L}+/u)?.[0];
+    const verb = action(left);
+    if (!verb || smallWords.has(verb) || verb !== action(right)) return false;
+    const words = text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const a = words(left), b = words(right);
+    const pair = (list, i) => list[i] + ' ' + list[i + 1];
+    const pairs = new Set(b.slice(1).map((_, i) => pair(b, i)));
+    const matched = new Set();
+    for (let i = 0; i + 1 < a.length; i++) {
+        const x = a[i], y = a[i + 1];
+        if (x.length < 3 || y.length < 3 || smallWords.has(x) || smallWords.has(y)) continue;
+        if (!matched.has(x) && !matched.has(y) && pairs.has(pair(a, i))) {
+            matched.add(x);
+            matched.add(y);
+        }
+    }
+    if (matched.size < 4) return false;
+    // Small edits to literals, thresholds or a single qualifier can reverse a
+    // decision. Only fold distinct phrasings, never those near-identical edits.
+    const literals = text => (text.match(/`[^`]*`|"[^"]*"|\d+(?:\.\d+)*|[<>=!]=|\bdo not\b/gu) ?? []).join('\n');
+    return literals(left) === literals(right) &&
+        new Set(a.filter(word => !b.includes(word))).size >= 2 &&
+        new Set(b.filter(word => !a.includes(word))).size >= 2;
+}
+const smallWords = new Set('if do never always the and for with from that this when then while into through only each over every than without'.split(' '));
+
+function sectionRules(rules) {
+    const unique = [], byCitation = new Map(), byKey = new Map();
+    for (const rule of rules) {
+        const key = ruleKey(rule);
+        const citation = rule.sourceUrl || rule.source;
+        const groupKey = JSON.stringify([citation, rule.symbol.includes('#')]);
+        const group = byCitation.get(groupKey) ?? [];
+        const previous = byKey.get(key) ?? (citation && group.find(r =>
+            (!r.why || !rule.why || r.why === rule.why) &&
+            (normalizedRule(r.rule) === normalizedRule(rule.rule) || sharesPhrases(r.rule, rule.rule))));
+        if (previous) {
+            if (!previous.why && rule.why) previous.why = rule.why;
+            continue;
+        }
+        const entry = { ...rule };
+        unique.push(entry);
+        byKey.set(key, entry);
+        if (citation) {
+            group.push(entry);
+            byCitation.set(groupKey, group);
+        }
+    }
+    return unique;
+}
+
+function ruleLine(r) {
+    const source = r.sourceUrl || r.source;
+    return `- ${r.rule}${r.why ? ` Why: ${r.why}` : ''}${source ? ` (${source})` : ''}`;
+}
 /**
  * Render the rules block for an instruction file.
  *
@@ -27,6 +91,7 @@ const MAX_FILE_RULES = 40;
  * so they should not be buried under a path heading.
  */
 export function renderBrainSection(rules, repoLabel) {
+    rules = sectionRules(rules);
     const generalRules = rules.filter(r => !r.symbol.includes('#'));
     const symbolRules = rules.filter(r => r.symbol.includes('#'));
     const capped = [...generalRules, ...symbolRules].slice(0, MAX_FILE_RULES);
@@ -51,13 +116,13 @@ export function renderBrainSection(rules, repoLabel) {
     }
     const general = byFile.get('') ?? [];
     for (const r of general)
-        lines.push(`- ${r.rule}${r.sourceUrl ? ` (${r.sourceUrl})` : ''}`);
+        lines.push(ruleLine(r));
     if (general.length)
         lines.push('');
     for (const [file, group] of [...byFile].filter(([f]) => f !== '').sort()) {
         lines.push(`### ${file}`);
         for (const r of group)
-            lines.push(`- ${r.rule}${r.sourceUrl ? ` (${r.sourceUrl})` : ''}`);
+            lines.push(ruleLine(r));
         lines.push('');
     }
     const omittedGeneral = Math.max(0, generalRules.length - MAX_FILE_RULES);

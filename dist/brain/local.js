@@ -8,6 +8,7 @@ import { cacheDir, readBuildConfig, readJson, writeJsonAtomic } from '../util/st
 import { acquireProcessLock } from '../util/process-lock.js';
 import { brainIdentity, readLink, readRulesCache, rulesCachePath, withBrainLock, writeLink, writeRulesCache } from './link.js';
 import { rewriteBrainSections } from './note.js';
+import { ruleKey } from './rules.js';
 
 export const MINING_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const statePath = repo => join(cacheDir(repo), 'brain-worker.json');
@@ -121,13 +122,17 @@ export async function mineLocalBrain(repo, { background = false, jobId, home = h
             if (localBrainState(repo)?.runId !== runId || brainIdentity(readLink(repo)) !== brainIdentity(link)) return { status: 'discarded' };
             const cache = readRulesCache(repo, link) ?? { brainId: link.brainId, fetchedAt: 0, rules: [] };
             const rules = [...cache.rules];
+            const existing = new Map(rules.map(r => [ruleKey(r), r]));
             let added = 0;
             for (const rule of mined) {
-                const normalized = { ruleId: rule.rule_id, symbol: rule.symbol, fingerprint: rule.fingerprint,
-                    rule: rule.rule, sourceUrl: rule.source_url };
-                const existing = rules.findIndex(r => r.symbol === rule.symbol && r.rule.trim() === rule.rule);
-                if (existing < 0) { rules.push(normalized); added++; }
-                else if (rules[existing].ruleId === rule.rule_id) rules[existing] = normalized;
+                const { rule_id, source_url, ...record } = rule;
+                if (source_url) record.sourceUrl = source_url;
+                const prior = existing.get(ruleKey(record));
+                if (prior) Object.assign(prior, record);
+                else {
+                    rules.push({ ruleId: rule_id, ...record });
+                    added++;
+                }
             }
             writeRulesCache(repo, { ...cache, fetchedAt: Date.now(), rules }, link);
             rewriteBrainSections(repo, home);

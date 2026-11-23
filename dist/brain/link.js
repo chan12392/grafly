@@ -16,6 +16,7 @@ import { readBuildConfig, patchBuildConfig, cacheDir, readJson, writeJsonAtomic 
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { acquireProcessLock } from '../util/process-lock.js';
+import { reasonField } from './rules.js';
 
 const heldLocks = new Set();
 /** Serialize synchronous Brain mutations; network requests always run outside this lock. */
@@ -166,6 +167,7 @@ export async function fetchRules(link, fetchImpl = fetch) {
                 symbol: a.symbol,
                 fingerprint: String(a.fingerprint ?? ''),
                 rule: a.rule,
+                ...reasonField(a.why),
                 sourceUrl: a.source_url || undefined,
             });
         }
