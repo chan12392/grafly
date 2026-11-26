@@ -46,6 +46,27 @@ test('blast keeps both symbols when two spans are identical', () => {
     assert.deepEqual(report.seeds.map(s => s.name).sort(), ['x', 'y']);
 });
 
+test('multi-file blast reuses the graph scans and retains each origin and shortest depth', () => {
+    const names = ['a/start.js', 'b/start.js', 'via/step.js', 'client/end.js'];
+    const nodes = names.flatMap(path => [
+        { id: path, name: path, kind: 'file', path, span: 'L1-L8' },
+        { id: path + '#f', name: 'f', kind: 'function', path, span: 'L2-L7' },
+    ]);
+    const edges = [[2, 0], [3, 2], [3, 1], [2, 3]].map(([from, to]) =>
+        ({ source: names[from] + '#f', target: names[to] + '#f', relation: 'calls' }));
+    const changes = names.slice(0, 2).map(path =>
+        ({ path, status: 'modified', ranges: [{ start: 2, end: 2 }], hunks: [] }));
+    let edgeScans = 0;
+    const graph = { nodes, get edges() { edgeScans++; return edges; } };
+    blastRadius(graph, changes.slice(0, 1), 'test', { depth: 2 });
+    const single = edgeScans;
+    edgeScans = 0;
+    const report = blastRadius(graph, changes, 'test', { depth: 2 });
+    assert.equal(report.impacted.find(n => n.path === names[3]).depth, 1);
+    assert.deepEqual([...report.modules.find(m => m.files.includes(names[3])).from].sort(), names.slice(0, 2));
+    assert.equal(edgeScans, single);
+});
+
 test('blast diff paths are relative to an index root below the git top level', t => {
     const root = fixture(t), sub = join(root, 'pkg');
     mkdirSync(sub);

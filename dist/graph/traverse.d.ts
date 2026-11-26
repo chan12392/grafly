@@ -16,6 +16,9 @@ import type { GraphV1, NodeV1, Relation } from "./types.js";
  * the symbol — callers / blast radius), `out` = outgoing edges (what the symbol
  * points at — callees). */
 export type Direction = "in" | "out";
+export type WalkAdjacency = Map<string, Array<{ other: string; relation: Relation }>>;
+export declare function walkAdjacency(graph: GraphV1, direction: Direction): WalkAdjacency;
+export declare function walkFromSeeds(adj: WalkAdjacency, byId: Map<string, NodeV1>, seeds: NodeV1[], maxDepth: number): EdgeHit[];
 /** A resolved symbol-search hit. Reserved for future disambiguation metadata
  * (e.g. why a query matched); today it wraps the node 1:1. */
 export interface SymbolMatch {

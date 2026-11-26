@@ -86,6 +86,9 @@ function symbolMatches(nodes, lowerQuery) {
  */
 export function impactOfMany(graph, seeds, maxDepth = 2, direction = "in") {
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    return walkFromSeeds(walkAdjacency(graph, direction), byId, seeds, maxDepth);
+}
+export function walkAdjacency(graph, direction) {
     // Adjacency keyed for the walk direction, restricted to walk relations:
     //   'in'  → key = edge.target, neighbour = edge.source (who points AT key)
     //   'out' → key = edge.source, neighbour = edge.target (what key points TO)
@@ -102,6 +105,9 @@ export function impactOfMany(graph, seeds, maxDepth = 2, direction = "in") {
         else
             adj.set(key, [entry]);
     }
+    return adj;
+}
+export function walkFromSeeds(adj, byId, seeds, maxDepth) {
     const visited = new Set(seeds.map((s) => s.id));
     const hits = [];
     let frontier = [...visited];

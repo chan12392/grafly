@@ -1,5 +1,6 @@
 import { type Savings } from "../context/savings.js";
-import { type Direction, type EdgeHit } from "./traverse.js";
+import { type Direction, type EdgeHit, type WalkAdjacency, walkAdjacency } from "./traverse.js";
+export { type WalkAdjacency, walkAdjacency };
 import type { GraphV1, NodeV1, Relation } from "./types.js";
 export interface CallersCliOptions {
     in?: string;
@@ -13,8 +14,6 @@ export interface CallersCliOptions {
     top?: string | number;
     limit?: string | number;
 }
-export type WalkAdjacency = Map<string, Array<{ other: string; relation: Relation }>>;
-export declare function walkAdjacency(graph: GraphV1, direction: Direction): WalkAdjacency;
 export declare function sharedEdgeWalk(graph: GraphV1, adj: WalkAdjacency, byId: Map<string, NodeV1>, node: NodeV1, direction: Direction, depth: number): EdgeHit[];
 export declare function symbolJson(node: NodeV1): Pick<NodeV1, "id" | "name" | "kind" | "path" | "span">;
 export declare function hitJson(hit: EdgeHit): Pick<EdgeHit, "id" | "relation" | "depth"> & Partial<Pick<NodeV1, "name" | "kind" | "path" | "span">>;

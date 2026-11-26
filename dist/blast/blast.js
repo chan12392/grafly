@@ -10,10 +10,10 @@
  *
  * Seeding by SYMBOL rather than by file is what makes the answer worth reading: a
  * 400-line file with a one-line edit reports the dependents of that one function,
- * not of everything the file happens to define. The file node is seeded too, so
- * importers (whose edge targets the file, not the symbol) are still found.
+ * not of everything the file happens to define. When no symbol matches, the file
+ * node seeds the walk so its importers are still found.
  */
-import { impactOfMany } from "../graph/traverse.js";
+import { walkAdjacency, walkFromSeeds } from "../graph/traverse.js";
 import { dirLabel, moduleIndex, parentDir, shortLabel } from "./modules.js";
 const SPAN_RE = /^L(\d+)-L(\d+)$/;
 function spanBounds(span) {
@@ -28,15 +28,7 @@ function spanBounds(span) {
  * who touches any part of `Cache`. Nesting is resolved by keeping, for each range,
  * only symbols that contain no other matched symbol.
  */
-function seedsForFile(graph, path, ranges) {
-    const symbols = [];
-    for (const n of graph.nodes) {
-        if (n.kind === "file" || n.path !== path)
-            continue;
-        const b = spanBounds(n.span);
-        if (b)
-            symbols.push({ node: n, ...b });
-    }
+function seedsForFile(symbols, ranges) {
     if (symbols.length === 0)
         return [];
     const hit = new Map();
@@ -55,9 +47,24 @@ function seedsForFile(graph, path, ranges) {
 /** Compute the blast radius of `changed` against `graph`. */
 export function blastRadius(graph, changed, basis, opts) {
     const fileNodes = new Map();
-    for (const n of graph.nodes)
+    const byId = new Map();
+    const symbolsByPath = new Map(changed.filter(f => f.status !== "deleted" && f.ranges?.length)
+        .map(f => [f.path, []]));
+    for (const n of graph.nodes) {
+        byId.set(n.id, n);
         if (n.kind === "file")
             fileNodes.set(n.path, n);
+        else {
+            const symbols = symbolsByPath.get(n.path);
+            if (symbols) {
+                const bounds = spanBounds(n.span);
+                if (bounds)
+                    symbols.push({ node: n, ...bounds });
+            }
+        }
+    }
+    let incoming;
+    const { depth: walkDepth = 2 } = opts;
     const seeds = [];
     const unindexed = [];
     const deleted = [];
@@ -78,7 +85,7 @@ export function blastRadius(graph, changed, basis, opts) {
         }
         // No hunk ranges (a rename with no content change, a mode change) or an added
         // file: the unit of change is the file itself.
-        const symbolSeeds = file.ranges.length > 0 ? seedsForFile(graph, file.path, file.ranges) : [];
+        const symbolSeeds = file.ranges.length > 0 ? seedsForFile(symbolsByPath.get(file.path), file.ranges) : [];
         for (const node of symbolSeeds) {
             seeds.push({ id: node.id, name: node.name, kind: node.kind, path: node.path, span: node.span, wholeFile: false });
         }
@@ -91,9 +98,8 @@ export function blastRadius(graph, changed, basis, opts) {
         // One walk PER CHANGED FILE, not one walk over every seed at once. A combined
         // walk records the depth a node was first reached at but not by which seed, so
         // the diagram could only draw "every changed file reaches every module" — a
-        // cross-product that tells a reviewer nothing. Walking per file costs one
-        // adjacency build each (cheap: the graph is already in memory) and buys arrows
-        // that are true.
+        // cross-product that tells a reviewer nothing. Each walk shares the same
+        // incoming edges and keeps its own visited set.
         //
         // The FILE node is a seed only when no symbol matched. `imports` edges target
         // the file id, so seeding it alongside symbols would pull in every importer of
@@ -104,7 +110,8 @@ export function blastRadius(graph, changed, basis, opts) {
         // only dependents there are.
         const walkSeeds = symbolSeeds.length > 0 ? symbolSeeds : [fileNode];
         seedNodes.set(file.path, walkSeeds);
-        const hits = impactOfMany(graph, walkSeeds, opts.depth, "in");
+        incoming ??= walkAdjacency(graph, "in");
+        const hits = walkFromSeeds(incoming, byId, walkSeeds, walkDepth);
         for (const h of hits) {
             if (!hasNode(h))
                 continue;
@@ -135,7 +142,7 @@ export function blastRadius(graph, changed, basis, opts) {
         impacted,
         modules: grouped.modules,
         testModules: grouped.testModules,
-        areas: changedAreas(graph, changed, seedNodes, index, grouped.modules),
+        areas: changedAreas(graph, byId, changed, seedNodes, index, grouped.modules),
     };
 }
 /**
@@ -147,16 +154,14 @@ export function blastRadius(graph, changed, basis, opts) {
  * files are grouped, "did a test that reaches this move too?" is one question per
  * circle instead of per file.
  */
-function changedAreas(graph, changed, seedNodes, index, modules) {
+function changedAreas(graph, nodeById, changed, seedNodes, index, modules) {
     const changedTests = new Set(changed.filter((c) => TEST_PATH.test(c.path)).map((c) => c.path));
-    const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
     /** How many edges point AT each node — how central it is in the graph. */
     const inDegree = new Map();
-    for (const e of graph.edges)
-        inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1);
     /** Incoming edge sources per node id, resolved to the source's file path. */
     const incoming = new Map();
     for (const e of graph.edges) {
+        inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1);
         const path = nodeById.get(e.source)?.path;
         if (!path || !TEST_PATH.test(path))
             continue;

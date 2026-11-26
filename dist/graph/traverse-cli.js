@@ -17,35 +17,14 @@ import { fileReader, referenceLine, wordRe } from "../blast/evidence.js";
 import { contextDirFor } from "../context/node-file.js";
 import { withSavings, savingsFor } from "../context/savings.js";
 import { loadTraverseCached } from "./load.js";
-import { resolveSymbol } from "./traverse.js";
-import { WALK_RELATIONS } from "./relations.js";
+import { resolveSymbol, walkAdjacency, walkFromSeeds } from "./traverse.js";
+export { walkAdjacency };
 import { judgeSymbols, cwdContextTokens } from "../circuit/judge.js";
 import { appendCircuitRecord, jidFor, recordFollowup } from "../circuit/feedback.js";
 import { collectJudgment } from '../mc-runtime/feedback.js';
 import { escalateAmbiguous, escalationLines } from "../circuit/escalate.js";
 const ARROW = { in: "←", out: "→" };
 const DEFAULT_DEPTH = 1;
-/**
- * Walk adjacency built ONCE per command instead of per match — a per-match
- * edge scan is O(matches × edges): 44M scans for 308 `close` matches on a
- * 144k-edge graph ≈ 9s. One shared pass is O(edges); impactOfMany's BFS is
- * the same loop with frontier expansion.
- */
-export function walkAdjacency(graph, direction) {
-    const adj = new Map();
-    for (const e of graph.edges) {
-        if (!WALK_RELATIONS.has(e.relation))
-            continue;
-        const key = direction === "in" ? e.target : e.source;
-        const other = direction === "in" ? e.source : e.target;
-        const arr = adj.get(key);
-        if (arr)
-            arr.push({ other, relation: e.relation });
-        else
-            adj.set(key, [{ other, relation: e.relation }]);
-    }
-    return adj;
-}
 function symbolsInFile(graph, fileNode) {
     return graph.nodes.filter((n) => n.kind !== "file" && n.path === fileNode.path);
 }
@@ -53,23 +32,7 @@ function symbolsInFile(graph, fileNode) {
 export function sharedEdgeWalk(graph, adj, byId, node, direction, depth) {
     const seeds = depth > 1 && node.kind === "file"
         ? [node, ...symbolsInFile(graph, node)] : [node];
-    const visited = new Set(seeds.map((s) => s.id));
-    const hits = [];
-    let frontier = [...visited];
-    for (let d = 1; d <= depth && frontier.length > 0; d++) {
-        const next = [];
-        for (const current of frontier) {
-            for (const { other, relation } of adj.get(current) ?? []) {
-                if (visited.has(other))
-                    continue;
-                visited.add(other);
-                hits.push({ node: byId.get(other) ?? null, id: other, relation, depth: d });
-                next.push(other);
-            }
-        }
-        frontier = next;
-    }
-    return hits;
+    return walkFromSeeds(adj, byId, seeds, depth);
 }
 /** Exported so the workspace federation path (`workspace.js`) can render the
  * same human report format as the CLI, rather than re-implementing it — both
