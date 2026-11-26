@@ -1006,9 +1006,7 @@ function parseSpan(pointer) {
         return null;
     return { path: m[1], from: Number(m[2]), to: Number(m[3]) };
 }
-/** Read the source lines [from, to] (1-indexed, inclusive) of `path` under `root`,
- * capped at {@link MAX_SPAN_LINES}. Returns null if the file can't be read. */
-function sliceSpan(root, path, from, to) {
+function readSourceLines(root, path) {
     try {
         // Graph pointers are data, not permission to read outside the checkout.
         // Resolve links too: a repo-relative symlink can point outside the repo.
@@ -1020,18 +1018,7 @@ function sliceSpan(root, path, from, to) {
         if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel))
             return null;
         const source = readSourceFile(file);
-        if (source === null)
-            return null; // unsupported encoding (e.g. UTF-16BE)
-        const lines = source.split(/\r?\n/);
-        const start = Math.max(1, from);
-        const end = Math.min(lines.length, to);
-        const slice = lines.slice(start - 1, end);
-        if (slice.length > MAX_SPAN_LINES) {
-            const head = slice.slice(0, MAX_SPAN_LINES);
-            head.push(`… (+${slice.length - MAX_SPAN_LINES} more lines; open ${path}:L${start}-L${end})`);
-            return head.join("\n");
-        }
-        return slice.join("\n");
+        return source === null ? null : source.split(/\r?\n/);
     }
     catch {
         return null;
@@ -1049,6 +1036,7 @@ function inlineSource(root, hits, graph, full) {
             if (n.crux?.code && n.summary_state !== "stale")
                 cruxByPointer.set(`${n.path}:${n.span}`, n.crux.code);
     }
+    const byPath = new Map();
     for (const h of hits) {
         if (h.material) continue; // Binary/page evidence comes from the extraction cache.
         const s = parseSpan(h.pointer);
@@ -1059,9 +1047,22 @@ function inlineSource(root, hits, graph, full) {
             h.code = `${crux}\n… (crux — full definition at ${h.pointer}; rerun with --full)`;
             continue;
         }
-        const code = sliceSpan(root, s.path, s.from, s.to);
-        if (code)
-            h.code = code;
+        if (!byPath.has(s.path)) byPath.set(s.path, []);
+        byPath.get(s.path).push({ hit: h, from: s.from, to: s.to });
+    }
+    for (const [path, spans] of byPath) {
+        const lines = readSourceLines(root, path);
+        if (!lines) continue;
+        for (const { hit, from, to } of spans) {
+            const start = Math.max(1, from);
+            const end = Math.min(lines.length, to);
+            const stop = Math.min(end, start - 1 + MAX_SPAN_LINES);
+            const slice = lines.slice(start - 1, stop);
+            if (stop < end)
+                slice.push(`… (+${end - stop} more lines; open ${path}:L${start}-L${end})`);
+            const code = slice.join("\n");
+            if (code) hit.code = code;
+        }
     }
 }
 /** Every repo-relative file path a set of hits points into (dedup). A symbol
@@ -1174,15 +1175,12 @@ function askFromCorpus(root, query, opts, corpus, candidateIds, structuralOutcom
         if (backlinks.has(hit.pointer)) hit.related = [...new Set([...(hit.related ?? []), ...backlinks.get(hit.pointer)])];
     }
     if (opts.source) {
-        inlineSource(root, result.hits, corpus.graph, opts.full ?? false);
-        if (result.ranking) {
-            const internalHits = [
-                ...result.ranking.groups.flatMap((group) => group.hits),
-                ...result.ranking.groups.flatMap((group) => group.baselineHits ?? []),
-                ...result.ranking.baseline.map((entry) => entry.hit),
-            ];
-            inlineSource(root, [...new Set(internalHits)], corpus.graph, opts.full ?? false);
-        }
+        const sourceHits = result.ranking ? new Set([
+            ...materialHits,
+            ...result.ranking.groups.flatMap((group) => group.baselineHits ?? []),
+            ...result.ranking.baseline.map((entry) => entry.hit),
+        ]) : result.hits;
+        inlineSource(root, sourceHits, corpus.graph, opts.full ?? false);
         // The pack is truly substitutive only in retriever mode (spans inlined), so
         // the "vs reading whole files" estimate is only honest here.
         result.saved = baselineFor(result.hits, corpus.graph);

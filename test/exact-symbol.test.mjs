@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { ask, formatAsk } from '../dist/ask/ask.js';
@@ -173,6 +174,38 @@ test('name lookup previews one resolved call per direction within the selected s
     assert.equal(r.hits.length, 1);
     assert.equal(r.hits[0].symbolId, target.id);
     assert.match(formatAsk(r), /writeSession · function src\/state\.js:L1-L1 ← saveChanges → flush/);
+});
+
+test('source spans from the same file share one read per ask and see subsequent edits', (t) => {
+    const root = fixture(t);
+    const target = node('writeSession');
+    const callers = [1, 2, 3].map(i => node('save' + i, 'src/save.js', i));
+    callers[2].span = 'L3-L150';
+    build(root, [target, ...callers], { edges: callers.map(n => ({
+        source: n.id, target: target.id, relation: 'calls',
+    })) });
+    const path = join(root, 'src/save.js');
+    const read = fs.readFileSync;
+    let reads = 0;
+    fs.readFileSync = function (file, ...args) {
+        if (file === path) reads++;
+        return read.call(this, file, ...args);
+    };
+    syncBuiltinESMExports();
+    try {
+        for (const prefix of ['before', 'after']) {
+            const lines = Array.from({ length: 150 }, (_, i) => prefix + (i + 1));
+            writeFileSync(path, '\ufeff' + lines.join('\r\n'), 'utf16le');
+            reads = 0;
+            const { hits } = ask(root, 'who calls writeSession', { source: true });
+            assert.deepEqual(hits.map(h => h.code), [lines[0], lines[1],
+                [...lines.slice(2, 82), '… (+68 more lines; open src/save.js:L3-L150)'].join('\n')]);
+            assert.equal(reads, 1);
+        }
+    } finally {
+        fs.readFileSync = read;
+        syncBuiltinESMExports();
+    }
 });
 
 test('file results display their extent and retain the whole-file pointer', (t) => {
