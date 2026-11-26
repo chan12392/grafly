@@ -64,10 +64,13 @@ function symbolMatches(nodes, lowerQuery) {
             return false;
         if (n.name.toLowerCase() === lowerQuery)
             return true;
-        const lowerId = n.id.toLowerCase();
-        const hashIdx = lowerId.indexOf("#");
-        const candidateId = hashIdx === -1 ? lowerId : lowerId.slice(0, hashIdx + 1) + stripOrdinals(lowerId.slice(hashIdx + 1));
-        return candidateId.endsWith(suffixHash) || candidateId.endsWith(suffixDot);
+        let id = n.id.toLowerCase();
+        if (id.includes("~")) {
+            const hashIdx = id.indexOf("#");
+            if (hashIdx !== -1)
+                id = id.slice(0, hashIdx + 1) + stripOrdinals(id.slice(hashIdx + 1));
+        }
+        return id.endsWith(suffixHash) || id.endsWith(suffixDot);
     });
 }
 /**
