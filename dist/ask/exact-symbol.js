@@ -25,15 +25,21 @@ export function matchesIdentifier(name, identifiers) {
 /** Exact definitions lead; preserve existing order within each evidence class.
  * Scores retain their original meaning, including cross-repo RRF scores. */
 export function prependExactHits(exact, ranked, limit) {
+    if (limit === 0)
+        return [];
     if (exact.length === 0)
         return ranked.slice(0, limit);
     const seen = new Set();
     const hits = [];
-    for (const hit of [...exact, ...ranked]) {
-        const key = JSON.stringify([hit.kind, hit.pointer, hit.title]);
-        if (!seen.has(key)) {
+    for (const group of [exact, ranked]) {
+        for (const hit of group) {
+            const key = JSON.stringify([hit.kind, hit.pointer, hit.title]);
+            if (seen.has(key))
+                continue;
             seen.add(key);
             hits.push(hit);
+            if (hits.length === limit)
+                return hits;
         }
     }
     return hits.slice(0, limit);

@@ -8,7 +8,7 @@ import { ask, formatAsk } from '../dist/ask/ask.js';
 import { federateAsk } from '../dist/graph/workspace.js';
 import { writeGraph } from '../dist/graph/write.js';
 import { writeAskIndex } from '../dist/ask/index-file.js';
-import { queryIdentifiers } from '../dist/ask/exact-symbol.js';
+import { prependExactHits, queryIdentifiers } from '../dist/ask/exact-symbol.js';
 import { relevantRetrieval } from '../dist/claude/format.js';
 
 function fixture(t) {
@@ -39,6 +39,14 @@ function collisions() {
         `src/cache${i}.js`, 1, { summary: 'persist session cache storage write session' }));
 }
 const query = 'Where does writeSession persist the session cache?';
+
+test('bounded exact hits skip duplicates and stop at the last requested hit', () => {
+    const first = { kind: 'symbol', pointer: 'state.js:1', title: 'writeSession' };
+    const second = { ...first, pointer: 'state.js:3' };
+    const ranked = [first, second];
+    Object.defineProperty(ranked, 2, { get() { assert.fail('read past result limit'); } });
+    assert.deepEqual(prependExactHits([first], ranked, 2), [first, second]);
+});
 
 for (const sidecar of [true, false]) {
     test(`exact definition survives truncation and file ranking (sidecar=${sidecar})`, (t) => {
