@@ -18,8 +18,11 @@ export function fileFirstRoundRobin(ranked, limit = Number.POSITIVE_INFINITY) {
         const queue = grouped.get(candidate.group);
         if (queue)
             queue.push(candidate.value);
-        else
+        else {
             grouped.set(candidate.group, [candidate.value]);
+            if (grouped.size === cap)
+                break;
+        }
     }
     return roundRobinQueues([...grouped.values()], cap);
 }
@@ -33,18 +36,23 @@ export function roundRobinQueues(queues, limit = Number.POSITIVE_INFINITY) {
     if (cap === 0)
         return [];
     const out = [];
-    for (let depth = 0; out.length < cap; depth += 1) {
-        let added = false;
-        for (const queue of queues) {
-            if (depth >= queue.length)
+    let active = queues;
+    const tails = [];
+    for (let depth = 0; active.length; depth += 1) {
+        let remaining = 0;
+        for (const queue of active) {
+            const length = queue.length;
+            if (depth >= length)
                 continue;
             out.push(queue[depth]);
-            added = true;
             if (out.length >= cap)
-                break;
+                return out;
+            // Compact surviving queues in order, behind the iteration cursor.
+            if (depth + 1 < length)
+                tails[remaining++] = queue;
         }
-        if (!added)
-            break;
+        tails.length = remaining;
+        active = tails;
     }
     return out;
 }
