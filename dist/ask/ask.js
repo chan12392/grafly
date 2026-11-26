@@ -962,14 +962,22 @@ function lexical(query, corpus, limit, graphRank, inPrefix, fileFirst = true, fi
             alsoMatched: scopeMeta.alsoMatched.filter((match) => match.scope !== top.scope),
         };
     }
-    const ranking = includeRankingMetadata && needsFileQueues
-        ? {
-            groups: unlockedGroups.slice(0, limit).map((group) => ({
+    let ranking;
+    if (includeRankingMetadata && needsFileQueues) {
+        const visibleGroups = unlockedGroups.slice(0, limit);
+        const baselineByGroup = new Map(visibleGroups.map((group) => [group.key, []]));
+        if (visibleGroups.length) {
+            for (const hit of baselineScored) {
+                const queue = baselineByGroup.get(selectionGroupOf.get(hit));
+                if (queue && (limit < 0 || queue.length < limit))
+                    queue.push(hit);
+            }
+        }
+        ranking = {
+            groups: visibleGroups.map((group) => ({
                 ...group,
                 hits: group.hits.slice(0, limit),
-                baselineHits: baselineScored
-                    .filter((hit) => selectionGroupOf.get(hit) === group.key)
-                    .slice(0, limit),
+                baselineHits: baselineByGroup.get(group.key).slice(0, limit),
             })),
             baseline: baselineScored.slice(0, limit).map((hit, index) => ({
                 group: selectionGroupOf.get(hit) ?? `ungrouped:${index}`,
@@ -981,8 +989,8 @@ function lexical(query, corpus, limit, graphRank, inPrefix, fileFirst = true, fi
             baselineCoverageStrong: baselineScored[0]
                 ? matchedStrongOf.get(baselineScored[0]) ?? 0
                 : undefined,
-        }
-        : undefined;
+        };
+    }
     return {
         query,
         mode: selected.length ? "lexical" : "empty",
