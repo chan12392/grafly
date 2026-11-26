@@ -67,6 +67,19 @@ test('multi-file blast reuses the graph scans and retains each origin and shorte
     assert.equal(edgeScans, single);
 });
 
+test('blast chooses innermost spans per hunk in graph order', () => {
+    const path = 'nested.js';
+    const spans = ['L1-L20', 'L4-L9', 'L2-L8', 'L4-L8', 'L3-L7', 'L4-L8', 'L13-L16'];
+    const nodes = spans.map((span, i) => ({
+        id: String(i), name: String(i), kind: 'function', path, span,
+    }));
+    nodes.push({ id: path, name: path, kind: 'file', path, span: 'L1-L20' });
+    const ranges = [{ start: 5, end: 6 }, { start: 9, end: 9 }, { start: 14, end: 14 }];
+    const report = blastRadius({ nodes, edges: [] }, [{ path, status: 'modified', ranges, hunks: [] }],
+        'test', { depth: 1 });
+    assert.deepEqual(report.seeds.map(s => s.id), ['3', '4', '5', '1', '6']);
+});
+
 test('blast diff paths are relative to an index root below the git top level', t => {
     const root = fixture(t), sub = join(root, 'pkg');
     mkdirSync(sub);

@@ -34,11 +34,17 @@ function seedsForFile(symbols, ranges) {
     const hit = new Map();
     for (const r of ranges) {
         const overlapping = symbols.filter((s) => s.start <= r.end && s.end >= r.start);
-        // Drop any symbol that strictly contains another overlapping one (the class
-        // around a changed method), keeping the tightest description of the edit.
+        // Contained spans come first. Equal bounds keep every symbol at that span.
+        let tightest;
+        const outer = new Set();
+        for (const s of overlapping.toSorted((a, b) => b.start - a.start || a.end - b.end)) {
+            if (!tightest || s.end < tightest.end)
+                tightest = s;
+            else if (s.start !== tightest.start || s.end !== tightest.end)
+                outer.add(s);
+        }
         for (const s of overlapping) {
-            const containsAnother = overlapping.some((o) => o !== s && o.start >= s.start && o.end <= s.end && (o.start > s.start || o.end < s.end));
-            if (!containsAnother)
+            if (!outer.has(s))
                 hit.set(s.node.id, s.node);
         }
     }
