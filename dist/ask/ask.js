@@ -238,31 +238,50 @@ function structural(query, graph, limit, inPrefix) {
     const rels = new Set(outgoing ? OUTGOING_RELS : INCOMING_RELS);
     const hits = [];
     const seen = new Set();
+    const byPointer = (a, b) => a.pointer.localeCompare(b.pointer);
+    const batchSize = Number.isSafeInteger(limit) && limit > 0 ? 2 * limit : Infinity;
+    let cutoff;
     for (const e of graph.edges) {
         if (!rels.has(e.relation))
             continue;
         const anchor = outgoing ? e.source : e.target;
         const other = outgoing ? e.target : e.source;
-        if (!ids.has(anchor) || seen.has(other + e.relation))
+        if (!ids.has(anchor))
             continue;
-        seen.add(other + e.relation);
+        const key = other + e.relation;
+        if (seen.has(key))
+            continue;
         const node = byId.get(other);
+        const pointer = node ? `${node.path}:${node.span}` : other;
+        // A later tie also loses: the full sort preserves edge order.
+        if (cutoff !== undefined && pointer.localeCompare(cutoff) >= 0)
+            continue;
+        seen.add(key);
         hits.push({
             kind: outgoing ? "callee" : "caller",
             ...(node ? { symbolId: node.id, symbolKind: node.kind } : {}),
             title: node ? node.name : other, // unresolved import target → raw module string
-            pointer: node ? `${node.path}:${node.span}` : other,
+            pointer,
             snippet: node?.summary?.split("\n")[0].trim() ?? node?.signature ?? "",
             relation: e.relation,
             score: 1,
         });
+        if (hits.length === batchSize) {
+            hits.sort(byPointer);
+            hits.length = limit;
+            cutoff = hits[limit - 1].pointer;
+            // Evicted keys have a fixed pointer and cannot pass this cutoff again.
+            seen.clear();
+            for (const hit of hits)
+                seen.add((hit.symbolId ?? hit.title) + hit.relation);
+        }
     }
     // Subject resolved but the graph has no indexed edges for it — same "loud,
     // never a bare empty" contract as `grafly callers`/`callees` — fall through
     // to lexical rather than returning a structural result with zero hits.
     if (hits.length === 0)
         return { fallthroughNote: fallthroughNoteFor(subjects[0].name) };
-    hits.sort((a, b) => a.pointer.localeCompare(b.pointer));
+    hits.sort(byPointer);
     return {
         result: {
             query,

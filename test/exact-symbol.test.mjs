@@ -140,6 +140,23 @@ test('structural callers keep the neighbour instead of promoting the subject', (
     assert.equal(r.hits.some((h) => h.exactSymbol), false);
 });
 
+test('structural limits retain late callers and stable ties across distinct relations', (t) => {
+    const root = fixture(t);
+    const target = node('writeSession');
+    const callers = ['z', 'y', 'a', 'a', 'b', 'c'].map((p, i) =>
+        node('caller' + i, p + '.js', 1, { id: 'callsite' + i }));
+    const edges = callers.map(n => ({ source: n.id, target: target.id, relation: 'calls' }));
+    edges.push(edges[2], { ...edges[2], relation: 'references' });
+    build(root, [target, ...callers], { edges });
+    const ordered = ['caller2:calls', 'caller2:references', 'caller3:calls', 'caller4:calls',
+        'caller5:calls', 'caller1:calls', 'caller0:calls'];
+    for (const limit of [1, 2, 3, 0, -1, 1.5, Infinity]) {
+        const result = ask(root, 'who calls writeSession', { limit });
+        assert.equal(result.mode, 'structural');
+        assert.deepEqual(result.hits.map(h => h.title + ':' + h.relation), ordered.slice(0, limit));
+    }
+});
+
 test('name lookup previews one resolved call per direction within the selected scope', (t) => {
     const root = fixture(t);
     const target = node('writeSession'), caller = node('saveChanges', 'src/save.js');
