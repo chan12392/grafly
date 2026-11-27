@@ -214,6 +214,15 @@ export function blastIsNew(dir, sessionId, text, now = Date.now()) {
     writeSession(dir, sessionId, s);
     return true;
 }
+/** One model context: a Codex thread or Claude session, and a subagent inside it
+ * apart from its parent, whose tool calls arrive under the parent's session ID. */
+export function contextKey(input) {
+    const session = input?.session_id || input?.thread_id || process.env.CODEX_THREAD_ID;
+    if (!session)
+        return undefined;
+    const agent = typeof input?.agent_id === 'string' ? input.agent_id.replace(/[^\w-]/g, '') : '';
+    return agent ? `${session}--${agent}` : session;
+}
 export function forgetShown(dir, sessionId) {
     if (!sessionId)
         return;
@@ -231,7 +240,7 @@ async function handlePostEdit(input, dir) {
     const w = readWiring(dir);
     if (w) {
         const br = formatBlastRadius(w, file);
-        if (br && blastIsNew(dir, input?.session_id, br))
+        if (br && blastIsNew(dir, contextKey(input), br))
             emit('PostToolUse', br);
     }
 }
@@ -425,7 +434,8 @@ export async function main(event) {
     const dir = projectDir(input);
     if (event === 'session-start') {
         if (input.source === 'compact' || input.source === 'clear')
-            forgetShown(dir, input.session_id);
+            for (const key of new Set([contextKey(input), input.session_id || 'default']))
+                forgetShown(dir, key);
         const { scheduleAutoDeep } = await import('../hosts/auto-deep.js');
         scheduleAutoDeep(dir, { agent: 'claude', sessionId: input.session_id || input.thread_id || process.env.CODEX_THREAD_ID, force: true });
         // Before anything is emitted: refresh this repo's wiring if it was written by

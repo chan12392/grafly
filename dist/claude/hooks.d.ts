@@ -24,6 +24,8 @@ export declare function postEditCheckTimeout(dir: string): number;
 export declare function editedFilePath(input: any, dir: string): string | null;
 /** False while an identical blast radius shown to this session is still in its context window. */
 export declare function blastIsNew(dir: string, sessionId: string | undefined, text: string, now?: number): boolean;
+/** The session key of one model context; a subagent gets its own key under its parent's session. */
+export declare function contextKey(input: any): string | undefined;
 /** Clears the session's shown blast radii and retrieval pointers after the host compacts or clears the conversation. */
 export declare function forgetShown(dir: string, sessionId: string | undefined): void;
 /**

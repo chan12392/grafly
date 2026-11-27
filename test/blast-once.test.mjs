@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { blastIsNew, forgetShown } from '../dist/claude/hooks.js';
+import { blastIsNew, contextKey, forgetShown } from '../dist/claude/hooks.js';
 import { readSession, writeSession } from '../dist/claude/state.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -24,6 +24,17 @@ test('an unchanged blast radius is shown once per session until the context is c
     assert.equal(blastIsNew(root, 's1', 'radius A', 2 * minute), true, 'compaction removed the earlier copy');
     assert.equal(blastIsNew(root, 's1', 'radius A', 16 * minute), false);
     assert.equal(blastIsNew(root, 's1', 'radius A', 18 * minute), true, 'aged out');
+});
+
+test('a subagent remembers its blast radii apart from its parent session', () => {
+    assert.equal(contextKey({ session_id: 's1' }), 's1');
+    assert.equal(contextKey({ session_id: 's1', agent_id: 'a/7' }), 's1--a7');
+    assert.equal(contextKey({ thread_id: 't1' }), 't1');
+    const root = fixture();
+    assert.equal(blastIsNew(root, contextKey({ session_id: 's1' }), 'radius A', 0), true);
+    assert.equal(blastIsNew(root, contextKey({ session_id: 's1', agent_id: 'x' }), 'radius A', 0), true);
+    assert.equal(blastIsNew(root, contextKey({ session_id: 's1', agent_id: 'y' }), 'radius A', 0), true);
+    assert.equal(blastIsNew(root, contextKey({ session_id: 's1', agent_id: 'x' }), 'radius A', 1), false);
 });
 
 test('compaction also lets earlier retrieval pointers be injected again', () => {
