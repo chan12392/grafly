@@ -94,7 +94,7 @@ function retrievalBody(hits) {
     // tokens are always fresh full-price input, so the pack stays tiny).
     const header = hits.some((h) => h.code)
         ? '[grafly] retrieved context, read these spans; do not re-open the files:'
-        : '[grafly] starting points — pull code with `grafly ask "<task>" --source`, impact with `grafly callers <sym>`, all hits with `grafly grep "<literal>"`:';
+        : '[grafly] starting points — open a cited range for code; use `grafly callers <sym>` for impact or `grafly grep "<literal>"` for every occurrence:';
     return `${header}\n${blocks.join('\n')}`;
 }
 /** Tokens saved (baseline − this pack), or 0 when no honest estimate applies. */
@@ -185,7 +185,7 @@ export function relevantRetrieval(ask, s, cap = 3) {
  * commands, the pick-one discipline, the tally reminder) cache-identical;
  * `grafly map` stays the pull path for repo shape. The discretionary skill
  * carries the full guidance once loaded. */
-const ORIENTATION_LINE = `[grafly] This repo is indexed — query the graph before grep/read; pick ONE tool, act, don't re-ask reworded: grafly ask "<task>" --source · grafly grep "<literal>" · grafly skeleton <file> · grafly callers <sym> [--depth N|all] · grafly map (monorepo: add --in <path>/). Outputs open with "[grafly] tokens saved ≈ N" — close replies with a one-line 🌱 tally; never pipe through head/tail.`;
+const ORIENTATION_LINE = `[grafly] Locate with grafly ask "<task>". For one definition add --source -n 1; widen for ambiguous hits or multiple bodies. Pick one: grafly grep "<literal>" for all occurrences · grafly skeleton <file> for its API · grafly callers <sym> [--depth N|all] for edges · grafly map. Narrow with --in <path>/. Never pipe through head/tail. For exact-output requests return the answer alone; otherwise report the 🌱 estimate.`;
 export function formatOrientation(staleNote) {
     const banner = staleNote ? `${staleNote}\n\n` : "";
     return `${banner}${ORIENTATION_LINE}`;

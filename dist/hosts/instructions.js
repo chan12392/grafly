@@ -11,8 +11,9 @@ export function instructionBody() {
 Indexed in \`.grafly/\` — for ANY task query the graph (exact file:line) before
 grep/read. Pick ONE tool, act on its answer, don't re-ask reworded:
 
-- \`grafly ask "<task>" --source\` — ranked nodes with code inlined (\`--full\` whole
-  span, \`--in <scope>/\` narrows a monorepo). Top-N, not exhaustive: for "every
+- \`grafly ask "<task>"\` locates ranked file:line pointers. For one definition add
+  \`--source -n 1\`; widen for ambiguous hits or multiple bodies. Use \`--full\` for a longer span
+  or \`--in <scope>/\` to narrow a monorepo. For "every
   occurrence" use \`grafly grep "<literal>"\` (raw \`grep -rn\` only for unindexed files).
 - \`grafly skeleton <file>\` — a file's API ~10× cheaper than reading it ·
   \`grafly callers <sym> [--direction out] [--depth N|all]\` — exact edges/blast radius ·

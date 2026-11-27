@@ -77,7 +77,8 @@ test('real adapter deduplicates two concurrent registrations without changing or
   const orientation = JSON.parse(results.find(Boolean)).hookSpecificOutput;
   assert.equal(orientation.hookEventName, 'SessionStart');
   assert.match(orientation.additionalContext, /Projects: project\/a/);
-  assert.match(orientation.additionalContext, /--source --no-refresh/);
+  assert.match(orientation.additionalContext, /grafly ask "<q>" \. --no-refresh/);
+  assert.match(orientation.additionalContext, /--source -n 1/);
   const resume = spawnSync(process.execPath, [shim, 'session-start'],
     { cwd: root, env, windowsHide: true, encoding: 'utf8',
       input: JSON.stringify({ cwd: root, session_id: 'concurrent', source: 'resume' }) });
