@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { blastIsNew, forgetBlast } from '../dist/claude/hooks.js';
+import { blastIsNew, forgetShown } from '../dist/claude/hooks.js';
+import { readSession, writeSession } from '../dist/claude/state.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fixture = () => mkdtempSync(join(tmpdir(), 'grafly-blast-'));
@@ -19,10 +20,17 @@ test('an unchanged blast radius is shown once per session until the context is c
     assert.equal(blastIsNew(root, 's2', 'radius A', minute), true, 'another session has its own context');
     assert.equal(blastIsNew(root, undefined, 'radius A', minute), true, 'no session to remember in');
     assert.equal(blastIsNew(root, undefined, 'radius A', minute), true);
-    forgetBlast(root, 's1');
+    forgetShown(root, 's1');
     assert.equal(blastIsNew(root, 's1', 'radius A', 2 * minute), true, 'compaction removed the earlier copy');
     assert.equal(blastIsNew(root, 's1', 'radius A', 16 * minute), false);
     assert.equal(blastIsNew(root, 's1', 'radius A', 18 * minute), true, 'aged out');
+});
+
+test('compaction also lets earlier retrieval pointers be injected again', () => {
+    const root = fixture();
+    writeSession(root, 's1', { ...readSession(root, 's1'), injectedPointers: ['src/a.js:L1-L3'] });
+    forgetShown(root, 's1');
+    assert.deepEqual(readSession(root, 's1').injectedPointers, []);
 });
 
 test('the post-edit hook repeats a blast radius only for a new session', () => {

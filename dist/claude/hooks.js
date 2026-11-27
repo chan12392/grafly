@@ -214,12 +214,14 @@ export function blastIsNew(dir, sessionId, text, now = Date.now()) {
     writeSession(dir, sessionId, s);
     return true;
 }
-export function forgetBlast(dir, sessionId) {
+export function forgetShown(dir, sessionId) {
     if (!sessionId)
         return;
     const s = readSession(dir, sessionId);
-    if (s.blastShown)
-        writeSession(dir, sessionId, { ...s, blastShown: {} });
+    // Compaction drops earlier injections from the context, so neither an old
+    // blast radius nor an old retrieval pointer may keep a new one out.
+    if (s.blastShown || s.injectedPointers?.length)
+        writeSession(dir, sessionId, { ...s, blastShown: {}, injectedPointers: [] });
 }
 async function handlePostEdit(input, dir) {
     const file = editedFilePath(input, dir);
@@ -423,7 +425,7 @@ export async function main(event) {
     const dir = projectDir(input);
     if (event === 'session-start') {
         if (input.source === 'compact' || input.source === 'clear')
-            forgetBlast(dir, input.session_id);
+            forgetShown(dir, input.session_id);
         const { scheduleAutoDeep } = await import('../hosts/auto-deep.js');
         scheduleAutoDeep(dir, { agent: 'claude', sessionId: input.session_id || input.thread_id || process.env.CODEX_THREAD_ID, force: true });
         // Before anything is emitted: refresh this repo's wiring if it was written by
