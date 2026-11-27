@@ -22,6 +22,10 @@ export declare function postEditCheckTimeout(dir: string): number;
  * Returns null when neither shape yields a path, so the hook stays a clean no-op.
  */
 export declare function editedFilePath(input: any, dir: string): string | null;
+/** False while an identical blast radius shown to this session is still in its context window. */
+export declare function blastIsNew(dir: string, sessionId: string | undefined, text: string, now?: number): boolean;
+/** Clears the session's shown blast radii after the host compacts or clears the conversation. */
+export declare function forgetBlast(dir: string, sessionId: string | undefined): void;
 /**
  * The "you're working in backend/, weight it" hint: on a multi-scope repo,
  * narrow the prompt hook's `ask` call to whatever scope the last-edited file

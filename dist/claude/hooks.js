@@ -1,4 +1,5 @@
 import { readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { join, basename, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
@@ -194,6 +195,32 @@ export function editedFilePath(input, dir) {
     }
     return null;
 }
+/** A blast radius the model was shown a moment ago is still in its context:
+ * repeating it on every edit of the same file only grows the turn. Remembered
+ * per session by digest, so a changed radius shows again. Forgotten when the
+ * host compacts or clears the conversation, and after BLAST_REPEAT_MS for hosts
+ * that send no such signal. */
+const BLAST_REPEAT_MS = 15 * 60_000;
+const BLAST_SHOWN_CAP = 32;
+export function blastIsNew(dir, sessionId, text, now = Date.now()) {
+    if (!sessionId)
+        return true;
+    const s = readSession(dir, sessionId);
+    const digest = createHash('sha256').update(text).digest('hex').slice(0, 16);
+    const shown = Object.entries(s.blastShown ?? {}).filter(([, at]) => now - at < BLAST_REPEAT_MS);
+    if (shown.some(([d]) => d === digest))
+        return false;
+    s.blastShown = Object.fromEntries([...shown, [digest, now]].slice(-BLAST_SHOWN_CAP));
+    writeSession(dir, sessionId, s);
+    return true;
+}
+export function forgetBlast(dir, sessionId) {
+    if (!sessionId)
+        return;
+    const s = readSession(dir, sessionId);
+    if (s.blastShown)
+        writeSession(dir, sessionId, { ...s, blastShown: {} });
+}
 async function handlePostEdit(input, dir) {
     const file = editedFilePath(input, dir);
     if (!file || underGraft(dir, file))
@@ -202,7 +229,7 @@ async function handlePostEdit(input, dir) {
     const w = readWiring(dir);
     if (w) {
         const br = formatBlastRadius(w, file);
-        if (br)
+        if (br && blastIsNew(dir, input?.session_id, br))
             emit('PostToolUse', br);
     }
 }
@@ -395,6 +422,8 @@ export async function main(event) {
     const input = readStdin();
     const dir = projectDir(input);
     if (event === 'session-start') {
+        if (input.source === 'compact' || input.source === 'clear')
+            forgetBlast(dir, input.session_id);
         const { scheduleAutoDeep } = await import('../hosts/auto-deep.js');
         scheduleAutoDeep(dir, { agent: 'claude', sessionId: input.session_id || input.thread_id || process.env.CODEX_THREAD_ID, force: true });
         // Before anything is emitted: refresh this repo's wiring if it was written by
