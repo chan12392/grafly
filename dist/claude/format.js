@@ -1,4 +1,8 @@
-import { basename } from 'node:path';
+import { definitionFileSymbol } from '../ask/exact-symbol.js';
+import { statSync } from 'node:fs';
+import { basename, isAbsolute, resolve } from 'node:path';
+import safePath from '../util/safe-path.cjs';
+import { readSourceFile } from '../util/source.js';
 // The injection gate reuses the federation floors rather than inventing its own:
 // "did we hit a real name, or match broadly enough to trust anyway" is the same
 // question in both places, and one set of calibrated numbers beats two.
@@ -94,7 +98,7 @@ function retrievalBody(hits) {
     // tokens are always fresh full-price input, so the pack stays tiny).
     const header = hits.some((h) => h.code)
         ? '[grafly] retrieved context, read these spans; do not re-open the files:'
-        : '[grafly] starting points — pull code with `grafly ask "<task>" --source`, impact with `grafly callers <sym>`, all hits with `grafly grep "<literal>"`:';
+        : '[grafly] starting points — open a cited range for code; use `grafly callers <sym>` for impact or `grafly grep "<literal>"` for every occurrence:';
     return `${header}\n${blocks.join('\n')}`;
 }
 /** Tokens saved (baseline − this pack), or 0 when no honest estimate applies. */
@@ -137,6 +141,22 @@ export function weakMatchNudge(s, strong) {
     return (`[grafly] weak match (${strong.toFixed(2)}) — run ` +
         `\`grafly ask "<task>" --source\` before grepping.`);
 }
+function sourceDeclaration(root, hit, name) {
+    const span = /^(.*):L(\d+)-L\d+$/.exec(hit.pointer);
+    if (!span || isAbsolute(span[1]) || span[1].split(/[\\/]/).includes('..')) return null;
+    try {
+        const file = safePath.assertNoSymlinks(resolve(root, span[1]), root);
+        if (!statSync(file).isFile()) return null;
+        const line = readSourceFile(file)?.split(/\r?\n/, Number(span[2]))[Number(span[2]) - 1]?.trim();
+        if (!line || line.length > 240) return null;
+        const declaration = /^(?:(?:export|default|abstract|async)\s+)*(?:def|class|function)\b\s*\*?\s*([A-Za-z_$][\w$]*)(?![$\p{ID_Continue}])/u.exec(line);
+        if (declaration?.[1] !== name) return null;
+        return `[grafly] Definition file: ${span[1]}\nSource line ${span[2]}: ${line}`;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * The per-prompt injection gate. Returns the text to inject, or null to stay
  * silent. Mutates `s` to remember what was shown (caller persists it).
@@ -155,7 +175,7 @@ export function weakMatchNudge(s, strong) {
  * Gate 2 — **novelty**. Hits whose pointer was already injected this session are
  * dropped; if none remain, the pack is skipped.
  */
-export function relevantRetrieval(ask, s, cap = 3) {
+export function relevantRetrieval(ask, s, cap = 3, projectDir) {
     if (!(ask.hits ?? []).length)
         return null;
     const lexical = typeof ask.coverage === 'number' || typeof ask.coverageStrong === 'number';
@@ -168,6 +188,19 @@ export function relevantRetrieval(ask, s, cap = 3) {
             return weakMatchNudge(s, strong);
     }
     const seen = new Set(s.injectedPointers ?? []);
+    const first = ask.hits[0];
+    // Prompt hooks request at least two candidates. Test uniqueness before novelty
+    // filtering so an already-seen collision never becomes a unique answer.
+    if (projectDir && ask.mode === 'lexical' && first.kind === 'symbol' && first.exactSymbol &&
+        !ask.hits[1]?.exactSymbol && / · (?:class|function|method)$/.test(first.title)) {
+        const name = definitionFileSymbol(ask.query);
+        const evidence = name && sourceDeclaration(projectDir, first, name);
+        if (evidence) {
+            if (seen.has(first.pointer)) return null;
+            s.injectedPointers = [...seen, first.pointer].slice(-INJECTED_POINTERS_CAP);
+            return evidence;
+        }
+    }
     const fresh = ask.hits.filter((h) => !seen.has(h.pointer));
     if (!fresh.length)
         return null;
@@ -185,7 +218,7 @@ export function relevantRetrieval(ask, s, cap = 3) {
  * commands, the pick-one discipline, the tally reminder) cache-identical;
  * `grafly map` stays the pull path for repo shape. The discretionary skill
  * carries the full guidance once loaded. */
-const ORIENTATION_LINE = `[grafly] This repo is indexed — query the graph before grep/read; pick ONE tool, act, don't re-ask reworded: grafly ask "<task>" --source · grafly grep "<literal>" · grafly skeleton <file> · grafly callers <sym> [--depth N|all] · grafly map (monorepo: add --in <path>/). Outputs open with "[grafly] tokens saved ≈ N" — close replies with a one-line 🌱 tally; never pipe through head/tail.`;
+const ORIENTATION_LINE = `[grafly] Locate with grafly ask "<task>". For one definition add --source -n 1; widen for ambiguous hits or multiple bodies. Pick one: grafly grep "<literal>" for all occurrences · grafly skeleton <file> for its API · grafly callers <sym> [--depth N|all] for edges · grafly map. Narrow with --in <path>/. Never pipe through head/tail. For exact-output requests return the answer alone; otherwise report the 🌱 estimate.`;
 export function formatOrientation(staleNote) {
     const banner = staleNote ? `${staleNote}\n\n` : "";
     return `${banner}${ORIENTATION_LINE}`;

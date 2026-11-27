@@ -1,7 +1,20 @@
+// Match the whole request so a path lookup followed by an edit or explanation
+// still receives the ordinary context pack.
+export function definitionFileSymbol(prompt) {
+    if (typeof prompt !== 'string' || prompt.length > 400) return null;
+    const text = prompt.trim().replace(/`([A-Za-z_$][\w$.]*)`/g, '$1');
+    const english = /^(?:which (?:source )?file defines ([\w$.]+)|where is ([\w$.]+) defined)\s*\??(?:\s*return (?:only|just) (?:its |the )?(?:relative )?(?:file )?path\.?)?$/i.exec(text);
+    const korean = /^([\w$.]+)\s*(?:(?:함수|심볼)(?:가|이)?\s*)?정의(?:된\s*파일(?:의)?(?:\s*경로)?|\s*파일(?:\s*경로)?)(?:만\s*(?:알려줘|알려주세요)|은\s*어디(?:야|인가요))?[?.!]?$/u.exec(text);
+    const name = english?.[1] ?? english?.[2] ?? korean?.[1];
+    return name && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(name) ? name : null;
+}
+
 /** Explicit code names are separate evidence from subword relevance. Keep the
  * build/query tokenizer unchanged so existing ask sidecars remain compatible.
  * Ordinary prose words only opt in when quoted, called, or the entire query. */
 export function queryIdentifiers(query) {
+    const definition = definitionFileSymbol(query);
+    if (definition) return new Set([definition]);
     const names = new Set();
     const pattern = /(?<![A-Za-z0-9_$./\\-])[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*(?![A-Za-z0-9_$/\\-])/g;
     for (const match of query.matchAll(pattern)) {

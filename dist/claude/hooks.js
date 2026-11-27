@@ -14,6 +14,7 @@ import { hasSavingsTally, lastAssistantTurn, lastTurnBilling } from './tally.js'
 import { scopeOf, scopesOfGraph } from '../graph/scopes.js';
 import { hasGraflyIndex } from '../graph/root.js';
 import { classifyToolUse, parseSavings, recordToolUse } from './session-metrics.js';
+import { definitionFileSymbol } from '../ask/exact-symbol.js';
 import { shouldRetrievePrompt } from './prompt-gate.js';
 import { readStdinText } from '../util/stdin.js';
 function readStdin() {
@@ -470,7 +471,7 @@ export async function main(event) {
         const hint = noChange ? READ_ONLY_HINT : '';
         // "You're working in backend/, weight it": only fires on a multi-scope
         // repo whose lastFile resolves cleanly to one scope — see lastFileScopeHint.
-        const scopeHint = lastFileScopeHint(dir, readStats(dir)?.lastFile);
+        const scopeHint = definitionFileSymbol(prompt) ? null : lastFileScopeHint(dir, readStats(dir)?.lastFile);
         if (scopeHint)
             askArgs.push('--in', scopeHint);
         const ask = graftJson(dir, askArgs, promptAskTimeout(dir));
@@ -485,7 +486,7 @@ export async function main(event) {
         const agent = input?.agent?.name;
         if (agent)
             s.perAgentQuery[agent] = prompt;
-        const txt = [hint, relevantRetrieval(ask, s)].filter(Boolean).join('\n');
+        const txt = [hint, relevantRetrieval(ask, s, 3, dir)].filter(Boolean).join('\n');
         if (txt)
             emit('UserPromptSubmit', txt);
         if (!readOnly)

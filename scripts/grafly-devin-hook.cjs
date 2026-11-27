@@ -264,7 +264,7 @@ async function homeWorkspace(root, input) {
     const list = workspace.children.join(', ');
     const context = `[grafly] Home workspace: ${workspace.children.length} project indexes.` +
       (list && list.length <= 100 ? ` Projects: ${list}.` : '') +
-      ' grafly ask "<q>" . --source --no-refresh or grafly grep "<pat>" . --no-refresh over saved indexes; verify source before editing.';
+      ' Locate: grafly ask "<q>" . --no-refresh. For one definition add --source -n 1; widen for ambiguous hits. For every occurrence use grafly grep "<pat>" . --no-refresh. Verify source before editing.';
     if (claimStartup(root, input, context)) emit(context);
     return;
   }
@@ -295,7 +295,7 @@ async function homeWorkspace(root, input) {
   const terms = codeTermsOf(prompt);
   result.hits = (result.hits ?? []).filter((h) => hitAnchoredToTerms(h, terms));
   if (!result.hits.length) return;
-  const context = relevantRetrieval(result, session, 3);
+  const context = relevantRetrieval(result, session, 3, result.note ? undefined : root);
   if (context) emit('[grafly home] Saved indexes — add --no-refresh; verify freshness before editing.\n' + context);
   writeSession(root, id, session);
 }

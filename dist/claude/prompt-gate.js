@@ -1,3 +1,5 @@
+import { definitionFileSymbol } from '../ask/exact-symbol.js';
+
 // A cheap pre-retrieval gate, not a semantic classifier. Only recognizable
 // conversation is skipped; uncertain prompts, including short ones, retrieve.
 const CODE_ANCHOR = /`[^`]+`|\b[\w$]+\s*\([^)]*\)|\b[\w.-]+\.(?:[cm]?[jt]sx?|py|rs|go|java|cs|cpp|h|json|toml|ya?ml|md|sql|sh|ps1|cjs)\b|(?:^|\s)(?:[A-Za-z]:[\\/]|\.{0,2}[\\/])\S+|\b(?:TypeError|ReferenceError|SyntaxError|E[A-Z]{3,})\b/;
@@ -22,7 +24,7 @@ const TOOL_CHAT = [
  * require this on top of shouldRetrievePrompt; repo callers do not. */
 export function hasCodeTerms(value) {
     const prompt = String(value ?? '').trim();
-    return CODE_ANCHOR.test(prompt) || IDENTIFIER.test(prompt);
+    return CODE_ANCHOR.test(prompt) || IDENTIFIER.test(prompt) || definitionFileSymbol(prompt) !== null;
 }
 
 const TERM_PATTERNS = [
@@ -40,6 +42,8 @@ const TERM_PATTERNS = [
  * multi-word command span do not. */
 export function codeTermsOf(value) {
     const prompt = String(value ?? '');
+    const definition = definitionFileSymbol(prompt);
+    if (definition) return new Set([definition]);
     const terms = new Set();
     for (const re of TERM_PATTERNS)
         for (const m of prompt.matchAll(re))
@@ -67,6 +71,7 @@ export function hitAnchoredToTerms(hit, terms) {
     const baseNorm = termNorm(base), stemNorm = termNorm(base.replace(/\.[^.]+$/, ''));
     for (const t of terms) {
         const nt = termNorm(t);
+        if (hit.exactSymbol && t === head.split('.').at(-1)) return true;
         if (nt && (nt === symbol || nt === baseNorm || nt === stemNorm))
             return true;
         const pathTerm = t.replace(/\\/g, '/');

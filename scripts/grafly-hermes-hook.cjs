@@ -69,7 +69,7 @@ async function retrieve(raw) {
     const { ask } = await import('../dist/ask/ask.js');
     result = ask(index.root, input.extra.user_message, { limit: 3, contextDir: index.contextDir });
   }
-  return relevantRetrieval(result, {}, 3);
+  return relevantRetrieval(result, {}, 3, index.workspace && result.note ? undefined : index.root);
 }
 
 // Keep synchronous graph parsing/ranking off the watchdog thread. A timer in

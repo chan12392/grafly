@@ -20,7 +20,7 @@ test("narrowing is not adopt/reject",()=>{const d=mkdtempSync(join(tmpdir(),"gra
 import { runRetract } from "../dist/hosts/retract.js";
 import { writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { sumSavingsFooters } from "../dist/context/savings.js";
+import { savingsLine, setInputRate, sumSavingsFooters } from "../dist/context/savings.js";
 
 test("retract strips MCP registrations the removed server left behind", () => {
   const d = mkdtempSync(join(tmpdir(), "grafly-mcp-"));
@@ -224,4 +224,16 @@ test("ambiguous call sites surface instead of a silent undercount; abstain suppr
   assert.equal(miss.status, 1);
   assert.match(miss.stderr, /near matches: helper/);
   assert.match(miss.stderr, /grafly grep/);
+});
+
+test("retrieval estimates preserve the measured rate and respect exact-format replies", () => {
+  try {
+    setInputRate(5);
+    const footer = savingsLine("context", { baselineChars: 40000, files: 2 });
+    assert.match(footer, /\$0\.05/);
+    assert.match(footer, /Exact-format replies: omit the tally/);
+    assert.equal(sumSavingsFooters(footer), 9998);
+  } finally {
+    setInputRate(null);
+  }
 });
