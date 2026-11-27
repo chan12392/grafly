@@ -16,6 +16,7 @@ export interface AskJson {
         snippet: string;
         score: number;
         code?: string;
+        exactSymbol?: true;
     }[];
     /** Set by `ask --source`: whole size of the files these hits cover (baseline). */
     saved?: {
@@ -43,6 +44,8 @@ export declare function weakMatchNudge(s: SessionState, strong: number): string 
 /**
  * The per-prompt injection gate. Returns the text to inject, or null to stay
  * silent. Mutates `s` to remember what was shown (caller persists it).
+ * Supply projectDir only for a lookup requesting at least two candidates, with
+ * every exact name match retained ahead of lexical neighbours up to that limit.
  *
  * Gate 1 — **strength**. A pack earns its place only if the top hit either landed
  * on a real symbol NAME (`coverageStrong ≥ STRONG_FLOOR`) or matched the query
@@ -58,6 +61,6 @@ export declare function weakMatchNudge(s: SessionState, strong: number): string 
  * Gate 2 — **novelty**. Hits whose pointer was already injected this session are
  * dropped; if none remain, the pack is skipped.
  */
-export declare function relevantRetrieval(ask: AskJson, s: SessionState, cap?: number): string | null;
+export declare function relevantRetrieval(ask: AskJson, s: SessionState, cap?: number, projectDir?: string): string | null;
 export declare function formatOrientation(staleNote?: string): string;
 export declare function renderSubagent(agentName: string, session: SessionState | null): string;

@@ -1,4 +1,8 @@
-import { basename } from 'node:path';
+import { definitionFileSymbol } from '../ask/exact-symbol.js';
+import { statSync } from 'node:fs';
+import { basename, isAbsolute, resolve } from 'node:path';
+import safePath from '../util/safe-path.cjs';
+import { readSourceFile } from '../util/source.js';
 // The injection gate reuses the federation floors rather than inventing its own:
 // "did we hit a real name, or match broadly enough to trust anyway" is the same
 // question in both places, and one set of calibrated numbers beats two.
@@ -137,6 +141,22 @@ export function weakMatchNudge(s, strong) {
     return (`[grafly] weak match (${strong.toFixed(2)}) — run ` +
         `\`grafly ask "<task>" --source\` before grepping.`);
 }
+function sourceDeclaration(root, hit, name) {
+    const span = /^(.*):L(\d+)-L\d+$/.exec(hit.pointer);
+    if (!span || isAbsolute(span[1]) || span[1].split(/[\\/]/).includes('..')) return null;
+    try {
+        const file = safePath.assertNoSymlinks(resolve(root, span[1]), root);
+        if (!statSync(file).isFile()) return null;
+        const line = readSourceFile(file)?.split(/\r?\n/, Number(span[2]))[Number(span[2]) - 1]?.trim();
+        if (!line || line.length > 240) return null;
+        const declaration = /^(?:(?:export|default|abstract|async)\s+)*(?:def|class|function)\b\s*\*?\s*([A-Za-z_$][\w$]*)(?![$\p{ID_Continue}])/u.exec(line);
+        if (declaration?.[1] !== name) return null;
+        return `[grafly] Definition file: ${span[1]}\nSource line ${span[2]}: ${line}`;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * The per-prompt injection gate. Returns the text to inject, or null to stay
  * silent. Mutates `s` to remember what was shown (caller persists it).
@@ -155,7 +175,7 @@ export function weakMatchNudge(s, strong) {
  * Gate 2 — **novelty**. Hits whose pointer was already injected this session are
  * dropped; if none remain, the pack is skipped.
  */
-export function relevantRetrieval(ask, s, cap = 3) {
+export function relevantRetrieval(ask, s, cap = 3, projectDir) {
     if (!(ask.hits ?? []).length)
         return null;
     const lexical = typeof ask.coverage === 'number' || typeof ask.coverageStrong === 'number';
@@ -168,6 +188,19 @@ export function relevantRetrieval(ask, s, cap = 3) {
             return weakMatchNudge(s, strong);
     }
     const seen = new Set(s.injectedPointers ?? []);
+    const first = ask.hits[0];
+    // Prompt hooks request at least two candidates. Test uniqueness before novelty
+    // filtering so an already-seen collision never becomes a unique answer.
+    if (projectDir && ask.mode === 'lexical' && first.kind === 'symbol' && first.exactSymbol &&
+        !ask.hits[1]?.exactSymbol && / · (?:class|function|method)$/.test(first.title)) {
+        const name = definitionFileSymbol(ask.query);
+        const evidence = name && sourceDeclaration(projectDir, first, name);
+        if (evidence) {
+            if (seen.has(first.pointer)) return null;
+            s.injectedPointers = [...seen, first.pointer].slice(-INJECTED_POINTERS_CAP);
+            return evidence;
+        }
+    }
     const fresh = ask.hits.filter((h) => !seen.has(h.pointer));
     if (!fresh.length)
         return null;
