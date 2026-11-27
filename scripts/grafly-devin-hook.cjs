@@ -295,7 +295,7 @@ async function homeWorkspace(root, input) {
   const terms = codeTermsOf(prompt);
   result.hits = (result.hits ?? []).filter((h) => hitAnchoredToTerms(h, terms));
   if (!result.hits.length) return;
-  const context = relevantRetrieval(result, session, 3);
+  const context = relevantRetrieval(result, session, 3, result.note ? undefined : root);
   if (context) emit('[grafly home] Saved indexes — add --no-refresh; verify freshness before editing.\n' + context);
   writeSession(root, id, session);
 }

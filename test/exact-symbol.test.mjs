@@ -261,3 +261,35 @@ for (const fileTopLock of [true, false]) {
         assert.equal(scoped.hits.some((h) => h.exactSymbol), false);
     });
 }
+test('file-only queries compact one indexed declaration and preserve ambiguous or incomplete evidence', (t) => {
+    const root = fixture(t);
+    build(root, [node('format'), node('Formatter'), node('render', 'src/one.js'),
+        node('render', 'src/two.js'), node('formatText', 'src/other.js')]);
+    const source = join(root, 'src/state.js');
+    writeFileSync(source, 'export function format() {}\n');
+    for (const query of ['Which source file defines format? Return just the relative file path.',
+        'Where is `format` defined?', 'format 함수가 정의된 파일만 알려줘']) {
+        const result = ask(root, query, { limit: 3 });
+        const session = {};
+        assert.equal(relevantRetrieval(result, session, 3, root), '[grafly] Definition file: src/state.js\nSource line 1: export function format() {}');
+        assert.deepEqual(session.injectedPointers, ['src/state.js:L1-L1']);
+        assert.equal(relevantRetrieval(result, session, 3, root), null);
+    }
+    for (const query of ['Which file defines render?', 'Which file defines missing_name?',
+        'Which file defines format? Also explain it.']) {
+        const output = relevantRetrieval(ask(root, query, { limit: 3 }), {}, 3, root) ?? '';
+        assert.doesNotMatch(output, /Definition file:/);
+        if (query.includes('render')) {
+            assert.match(output, /src\/one.js/);
+            assert.match(output, /src\/two.js/);
+        }
+    }
+    writeFileSync(source, 'export function formatText() {}\n');
+    assert.doesNotMatch(relevantRetrieval(ask(root, 'Which file defines format?'), {}, 3, root), /Definition file:/);
+    const stale = ask(root, 'Which file defines format?', { limit: 3 });
+    const unsafePointer = { ...stale.hits[0], pointer: '../outside.py:L1-L2' };
+    const unsafe = { ...stale, hits: [unsafePointer, ...stale.hits.slice(1)] };
+    assert.doesNotMatch(relevantRetrieval(unsafe, {}, 3, root), /Definition file:/);
+    const truncated = ask(root, 'Which file defines render?', { limit: 1 });
+    assert.doesNotMatch(relevantRetrieval(truncated, {}), /Definition file:/);
+});
