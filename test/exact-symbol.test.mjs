@@ -237,3 +237,11 @@ test('skeleton prints a signature that names its kind and symbol once', () => {
     assert.equal(text, 'grafly skeleton — a.js\n- L1-L3  async function load(path)\n' +
         '- L5-L5  function parse  parse = (s)\n- L7-L9  method Cache.get  get(key)\n- L6-L10  class Cache\n');
 });
+
+test('skeleton keeps the name when the signature only mentions it as a parameter', () => {
+    for (const name of ['left', 'rght']) {
+        const text = formatSkeleton({ file: 'api.R', entries: [
+            { name, kind: 'function', span: 'L1-L1', signature: 'function(left, rght)' }] });
+        assert.match(text, new RegExp(`- L1-L1  function ${name}  function\\(left, rght\\)`));
+    }
+});
