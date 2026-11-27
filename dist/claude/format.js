@@ -141,6 +141,14 @@ export function weakMatchNudge(s, strong) {
     return (`[grafly] weak match (${strong.toFixed(2)}) — run ` +
         `\`grafly ask "<task>" --source\` before grepping.`);
 }
+// A keyword declaration reads the same in every indexed language. `name(...) {`
+// and `const name = (` declare only in JavaScript and TypeScript: elsewhere the
+// same shape is a call with a trailing block or a dictionary key, and a stale
+// span can land on one after the definition has moved to another file.
+const KEYWORD_DECLARATION = /^(?:(?:export|default|abstract|async|declare|pub|public|private|protected|static|internal|override|final|open)\s+)*(?:def|class|function|fn|func|fun)\b\s*\*?\s*(?:\([^)]*\)\s*)?([A-Za-z_$][\w$]*)(?![$\p{ID_Continue}])/u;
+const SCRIPT_SOURCE = /\.[cm]?[jt]sx?$/i;
+// The parameter list admits no nested parenthesis, so `run(function () {` stays a call.
+const SCRIPT_DECLARATION = /^(?:(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:\(|function\b|[A-Za-z_$][\w$]*\s*=>)|(?:(?:async|static|get|set|public|private|protected|override)\s+)*([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*(?::[^=;{]+)?\{)/u;
 function sourceDeclaration(root, hit, name) {
     const span = /^(.*):L(\d+)-L\d+$/.exec(hit.pointer);
     if (!span || isAbsolute(span[1]) || span[1].split(/[\\/]/).includes('..')) return null;
@@ -149,8 +157,9 @@ function sourceDeclaration(root, hit, name) {
         if (!statSync(file).isFile()) return null;
         const line = readSourceFile(file)?.split(/\r?\n/, Number(span[2]))[Number(span[2]) - 1]?.trim();
         if (!line || line.length > 240) return null;
-        const declaration = /^(?:(?:export|default|abstract|async)\s+)*(?:def|class|function)\b\s*\*?\s*([A-Za-z_$][\w$]*)(?![$\p{ID_Continue}])/u.exec(line);
-        if (declaration?.[1] !== name) return null;
+        const keyword = KEYWORD_DECLARATION.exec(line)?.[1];
+        const script = SCRIPT_SOURCE.test(span[1]) ? SCRIPT_DECLARATION.exec(line) : null;
+        if (keyword !== name && script?.[1] !== name && script?.[2] !== name) return null;
         return `[grafly] Definition file: ${span[1]}\nSource line ${span[2]}: ${line}`;
     } catch {
         return null;
