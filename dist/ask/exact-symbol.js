@@ -3,7 +3,7 @@
  * Ordinary prose words only opt in when quoted, called, or the entire query. */
 export function queryIdentifiers(query) {
     const names = new Set();
-    const pattern = /(?<![A-Za-z0-9_$./\\-])[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*(?![A-Za-z0-9_$/\\-])/g;
+    const pattern = /(?<![A-Za-z0-9_$./\\-])[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*(?![A-Za-z0-9_$/\\-]|\.[A-Za-z_$])/g;
     for (const match of query.matchAll(pattern)) {
         const name = match[0];
         const before = query[match.index - 1];

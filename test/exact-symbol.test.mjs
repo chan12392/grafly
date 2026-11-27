@@ -87,6 +87,14 @@ test('sentence punctuation still locates the complete identifier', (t) => {
         assert.equal(ask(root, query, { limit: 1 }).hits[0].exactSymbol, true);
 });
 
+test('a dotted path cannot promote its qualified symbol prefix', (t) => {
+    const root = fixture(t);
+    build(root, [node('Cache.get'), node('writeSession')]);
+    for (const query of ['Cache.get.js/helpers.ts', 'Explain writeSession.persist-local'])
+        assert.ok(ask(root, query).hits.every(hit => !hit.exactSymbol), query);
+    assert.equal(ask(root, 'Explain Cache.get.').hits[0].exactSymbol, true);
+});
+
 test('long exact requests pass the prompt gate but retain per-session novelty', (t) => {
     const root = fixture(t);
     build(root, [node('writeSession'), ...collisions()]);
