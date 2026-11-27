@@ -1231,8 +1231,13 @@ export function formatSkeleton(r) {
     if (!r.entries.length)
         return `${head}\n\n${r.note ?? "no definitions."}\n`;
     const lines = r.entries.map((e) => {
-        const sig = e.signature ? `  ${e.signature}` : "";
         const sum = e.summary ? ` — ${e.summary}` : "";
+        // A signature that already spells the kind and the name ("function f(a)")
+        // is printed once, not after a second copy of both.
+        const words = e.signature?.split(/[^\w$.]+/) ?? [];
+        if (words.includes(e.kind) && words.includes(e.name))
+            return `- ${e.span}  ${e.signature}${sum}`;
+        const sig = e.signature ? `  ${e.signature}` : "";
         return `- ${e.span}  ${e.kind} ${e.name}${sig}${sum}`;
     });
     const body = `${head}\n${lines.join("\n")}`;
