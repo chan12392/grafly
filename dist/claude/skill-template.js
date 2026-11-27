@@ -26,12 +26,11 @@ answer; don't chain tools hoping for more. Most tasks need one call.**
 
 ## The tools
 
-### 1 · \`grafly ask "<question>" --source\`: locate + understand (the default)
+### 1 · \`grafly ask "<question>"\`: locate a definition or inspect its code
 Ranked retrieval over the graph, routed automatically between prose nodes and
 the wiring graph, returning the top hits with exact \`file:line\`.
-- \`--source\` inlines the code at each hit, the ≤8-line **crux** of each
-  definition, so the result IS the code you need, no follow-up file read. Add
-  \`--full\` only when the crux is too small to act on.
+- For a location, cite the pointer. For one definition add \`--source -n 1\`.
+  Widen for ambiguous hits or multiple bodies. Add \`--full\` when a crux is too small.
 - \`--in <path>\` narrows to a subtree before ranking; \`-n N\` caps results (default 8).
 - **Use it when** the question is conceptual or locational: "how does auth
   work", "where is rate-limiting handled", "what assembles the request pipeline".
@@ -105,7 +104,7 @@ than falling back to raw \`grep\` or a temp copy.
 |---|---|---|
 | Onboarding / "explain this codebase" | \`grafly map\`, then read the named hub cards | 1 |
 | Understanding a flow ("how does X work") | \`grafly ask "<flow>" --source\` | 1 |
-| Finding where a change belongs | \`grafly ask "where is <behavior>" --source\` | 1 |
+| Finding where a change belongs | \`grafly ask "where is <behavior>"\` | 1 |
 | Editing a symbol you can already name | \`grafly grep "<symbol>"\`, edit at the \`file:line\` (skip \`ask\` — you know where it is) | 1 |
 | Renaming / deleting / changing a signature | \`grafly callers <sym> --depth 2\` first | 1 |
 | Refactor / multi-file change (before editing) | \`grafly callers <sym> --depth all\` — map every connected file, don't stop at the first | 1 |
@@ -137,12 +136,12 @@ you already know where you're working, narrow with \`grafly ask "<task>" --in <s
 ## Report what grafly saved, every turn
 Each retrieval tool **opens** its output with a \`[grafly] tokens saved ≈ N\` line:
 the estimated tokens that call saved versus reading the files it covers whole.
-Whenever you used any grafly tool in a turn, close your reply with a one-line
+For free-form replies after using Grafly, close with a one-line
 tally summing those numbers across every grafly call you made, e.g.
 \`🌱 grafly saved ~12,400 tokens this turn (3 calls)\`. A call with no such line
 (tiny files, where the pointers cost as much as the source) saved nothing, so
 skip it. This is the per-turn figure; the statusline carries the running
-session total.
+session total. Omit the tally when the user requests exact output or structured data.
 
 Once a turn has been billed, each line also states what that call was worth in
 dollars, at the rate this session is actually paying for input tokens — include

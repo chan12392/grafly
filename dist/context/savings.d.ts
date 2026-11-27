@@ -29,17 +29,8 @@ export declare function savingsFor(graph: GraphV1, paths: Iterable<string>): Sav
  * anything that isn't a positive finite number — a NaN from a zero-denominator
  * rate must render as "no dollars known", never as `$NaN` in the agent's face. */
 export declare function setInputRate(usdPerMtok: number | null): void;
-/** Appended to every retrieval footer so the agent reports the turn's running
- * total even when SKILL.md isn't loaded — the instruction rides along in the
- * tool output itself. Deliberately free of the `[graft] tokens saved ≈ <n>`
- * pattern so the PostToolUse accumulator that parses these footers never
- * mistakes the nudge (or its example) for a second number to count.
- *
- * Carries this call's dollar value once a rate has been measured, because the
- * agent has no way to price a token itself — the ask it's given has to contain
- * the number, not just request one. The example phrasing stays inside what
- * `hasSavingsTally` (claude/tally.ts) recognises, so adding money here does not
- * quietly zero the reported-turns metric. */
+/** Turn estimates for free-form replies, including the measured dollar value when available.
+ * Keep this text distinct from the savings header parsed by PostToolUse. */
 export declare function savingsTurnNudge(savedTokens: number): string;
 /** The one-line savings estimate for a command's text output, so the agent gets
  * the number for free — no extra tool call. `body` is the exact rendered output
