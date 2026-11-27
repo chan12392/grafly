@@ -4,11 +4,11 @@ import fs, { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { ask, formatAsk } from '../dist/ask/ask.js';
+import { ask, formatAsk, formatSkeleton } from '../dist/ask/ask.js';
 import { federateAsk } from '../dist/graph/workspace.js';
 import { writeGraph } from '../dist/graph/write.js';
 import { writeAskIndex } from '../dist/ask/index-file.js';
-import { prependExactHits, queryIdentifiers } from '../dist/ask/exact-symbol.js';
+import { definitionFileSymbol, prependExactHits, queryIdentifiers } from '../dist/ask/exact-symbol.js';
 import { relevantRetrieval } from '../dist/claude/format.js';
 
 function fixture(t) {
@@ -292,4 +292,57 @@ test('file-only queries compact one indexed declaration and preserve ambiguous o
     assert.doesNotMatch(relevantRetrieval(unsafe, {}, 3, root), /Definition file:/);
     const truncated = ask(root, 'Which file defines render?', { limit: 1 });
     assert.doesNotMatch(relevantRetrieval(truncated, {}), /Definition file:/);
+});
+
+test('skeleton prints a signature that names its kind and symbol once', () => {
+    const text = formatSkeleton({ file: 'a.js', entries: [
+        { name: 'load', kind: 'function', span: 'L1-L3', signature: 'async function load(path)' },
+        { name: 'parse', kind: 'function', span: 'L5-L5', signature: 'parse = (s)' },
+        { name: 'Cache.get', kind: 'method', span: 'L7-L9', signature: 'get(key)' },
+        { name: 'Cache', kind: 'class', span: 'L6-L10' }] });
+    assert.equal(text, 'grafly skeleton — a.js\n- L1-L3  async function load(path)\n' +
+        '- L5-L5  function parse  parse = (s)\n- L7-L9  method Cache.get  get(key)\n- L6-L10  class Cache\n');
+});
+
+test('skeleton keeps the name when the signature only mentions it as a parameter', () => {
+    for (const name of ['left', 'rght']) {
+        const text = formatSkeleton({ file: 'api.R', entries: [
+            { name, kind: 'function', span: 'L1-L1', signature: 'function(left, rght)' }] });
+        assert.match(text, new RegExp(`- L1-L1  function ${name}  function\\(left, rght\\)`));
+    }
+});
+
+test('pronouns and articles are never the symbol of a definition-file question', () => {
+    for (const text of ['Where is it defined?', 'which file defines this', 'Where is that defined?',
+        'where is the defined', 'Which file defines IT? Return only the path.', 'it 정의된 파일',
+        'which file defines a'])
+        assert.equal(definitionFileSymbol(text), null, text);
+    for (const [text, name] of [['Where is format defined?', 'format'], ['which file defines it2', 'it2'],
+        ['Where is self defined?', 'self'], ['which file defines foo.it', 'foo.it'],
+        ['Which file defines A?', 'A'], ['Where is I defined?', 'I']])
+        assert.equal(definitionFileSymbol(text), name, text);
+    assert.deepEqual([...queryIdentifiers('Where is it defined?')], []);
+    assert.deepEqual([...queryIdentifiers('Where is `it` defined?')], ['it']);
+});
+
+test('file-only queries verify declarations per language and reject look-alike call lines', (t) => {
+    const root = fixture(t);
+    const cases = [
+        ['load', 'src/load.js', 'export const load = async (path) => {', true],
+        ['render', 'src/view.ts', '  async render(items: Item[]): Promise<void> {', true],
+        ['open', 'src/lib.rs', 'pub fn open(path: &str) -> Index {', true],
+        ['Handle', 'src/server.go', 'func (s *Server) Handle(w http.ResponseWriter) {', true],
+        ['Engine', 'src/engine.d.ts', 'export declare class Engine {', true],
+        // The index still points here, but the definition moved and a call took its line.
+        ['configure', 'src/Setup.kt', 'configure(3) {', false],
+        ['weight', 'src/table.py', '    weight(1): "light",', false],
+        ['describe', 'src/spec.js', 'describe(function () {', false],
+    ];
+    build(root, cases.map(([name, path]) => node(name, path)));
+    for (const [name, path, line, verified] of cases) {
+        writeFileSync(join(root, path), line + '\n');
+        const output = relevantRetrieval(ask(root, `Which file defines ${name}?`, { limit: 3 }), {}, 3, root) ?? '';
+        if (verified) assert.equal(output, `[grafly] Definition file: ${path}\nSource line 1: ${line.trim()}`);
+        else assert.doesNotMatch(output, /Definition file:/, name);
+    }
 });
