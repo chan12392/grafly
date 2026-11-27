@@ -103,8 +103,11 @@ function nearMisses(graph, query, limit = 5) {
     const q = query.toLowerCase();
     const qNorm = q.replace(/[_-]/g, ""); // snake/camel normalized
     const scored = [];
+    const byRank = (a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length;
+    let nextTrim = Number.isSafeInteger(limit) && limit > 0 ? limit : Infinity;
+    let cutoffScore = 3, cutoffLength = Infinity;
     for (const n of graph.nodes) {
-        if (n.kind === "file")
+        if (n.kind === "file" || (cutoffScore === 0 && n.name.length >= cutoffLength))
             continue;
         const name = n.name.toLowerCase();
         const nameNorm = name.replace(/[_-]/g, "");
@@ -114,16 +117,27 @@ function nearMisses(graph, query, limit = 5) {
         if ((q.length >= 3 && (name.includes(q) || nameNorm.includes(qNorm))) ||
             (name.length >= 3 && (q.includes(name) || qNorm.includes(nameNorm))))
             s = 0;
-        else {
+        else if (cutoffScore > 0) {
             // Erasing separators from both strings maps each edit to at most one edit.
-            const d = boundedLevenshtein(qNorm, nameNorm, 2);
-            if (d <= 2)
+            const d = boundedLevenshtein(qNorm, nameNorm, cutoffScore - 1);
+            if (d < cutoffScore)
                 s = d + 1;
         }
-        if (s !== null)
-            scored.push([s, n]);
+        // The earlier retained node wins an exact rank tie.
+        if (s === null || (s === cutoffScore && n.name.length >= cutoffLength))
+            continue;
+        scored.push([s, n]);
+        if (scored.length === nextTrim) {
+            scored.sort(byRank);
+            scored.length = limit;
+            const worst = scored[limit - 1];
+            cutoffScore = worst[0];
+            cutoffLength = worst[1].name.length;
+            nextTrim = 2 * limit;
+        }
     }
-    scored.sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length);
+    if (cutoffLength === Infinity || scored.length > limit)
+        scored.sort(byRank);
     return scored.slice(0, limit).map(([, n]) => n);
 }
 /** Levenshtein distance, short-circuited: returns max+1 as soon as the

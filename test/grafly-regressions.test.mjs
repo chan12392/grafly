@@ -193,6 +193,8 @@ test("ambiguous call sites surface instead of a silent undercount; abstain suppr
   writeFileSync(join(d, "a2.js"), "export class Base {}\n");
   writeFileSync(join(d, "b2.js"), "export class Base {}\n");
   writeFileSync(join(d, "c.js"), "export class C extends Base {}\n");
+  const tiedNames = Array.from("ABCDEF", suffix => "suggestFixture" + suffix);
+  writeFileSync(join(d, "tied.js"), tiedNames.map(name => `export function ${name}() {}`).join("\n"));
   const cli = join(process.cwd(), "dist", "cli.js");
   const b = spawnSync(process.execPath, [cli, "build"], { cwd: d, windowsHide: true, encoding: "utf8" });
   assert.equal(b.status, 0, b.stderr);
@@ -226,6 +228,9 @@ test("ambiguous call sites surface instead of a silent undercount; abstain suppr
     assert.match(miss.stderr, /near matches: helper/);
     assert.match(miss.stderr, /grafly grep/);
   }
+  const tied = spawnSync(process.execPath, [cli, "callers", "suggestFixture"], { cwd: d, windowsHide: true, encoding: "utf8" });
+  assert.equal(tied.status, 1);
+  assert.deepEqual(tied.stderr.match(/suggestFixture[A-F](?= \(tied\.js\))/g), tiedNames.slice(0, 5));
 });
 
 test("retrieval estimates preserve the measured rate and respect exact-format replies", () => {
