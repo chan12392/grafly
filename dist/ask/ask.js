@@ -1225,14 +1225,23 @@ export function skeleton(dir, file, opts = {}) {
         saved: savingsFor(graph, [defs[0].path]),
     };
 }
+function declaresName(signature, kind, name) {
+    const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:^|[^\\w$])${escape(kind)}\\s+${escape(name)}(?![\\w$])`).test(signature);
+}
 /** Render a {@link SkeletonResult} as compact markdown. */
 export function formatSkeleton(r) {
     const head = `grafly skeleton — ${r.file}`;
     if (!r.entries.length)
         return `${head}\n\n${r.note ?? "no definitions."}\n`;
     const lines = r.entries.map((e) => {
-        const sig = e.signature ? `  ${e.signature}` : "";
         const sum = e.summary ? ` — ${e.summary}` : "";
+        // A signature that declares the name right after its kind ("function f(a)")
+        // is printed once, not after a second copy of both. A name that only
+        // appears elsewhere in it ("function(f, g)") keeps the explicit fields.
+        if (e.signature && declaresName(e.signature, e.kind, e.name))
+            return `- ${e.span}  ${e.signature}${sum}`;
+        const sig = e.signature ? `  ${e.signature}` : "";
         return `- ${e.span}  ${e.kind} ${e.name}${sig}${sum}`;
     });
     const body = `${head}\n${lines.join("\n")}`;

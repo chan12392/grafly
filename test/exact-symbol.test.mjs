@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { ask, formatAsk } from '../dist/ask/ask.js';
+import { ask, formatAsk, formatSkeleton } from '../dist/ask/ask.js';
 import { federateAsk } from '../dist/graph/workspace.js';
 import { writeGraph } from '../dist/graph/write.js';
 import { writeAskIndex } from '../dist/ask/index-file.js';
@@ -226,6 +226,24 @@ test('file-only queries compact one indexed declaration and preserve ambiguous o
     assert.doesNotMatch(relevantRetrieval(unsafe, {}, 3, root), /Definition file:/);
     const truncated = ask(root, 'Which file defines render?', { limit: 1 });
     assert.doesNotMatch(relevantRetrieval(truncated, {}), /Definition file:/);
+});
+
+test('skeleton prints a signature that names its kind and symbol once', () => {
+    const text = formatSkeleton({ file: 'a.js', entries: [
+        { name: 'load', kind: 'function', span: 'L1-L3', signature: 'async function load(path)' },
+        { name: 'parse', kind: 'function', span: 'L5-L5', signature: 'parse = (s)' },
+        { name: 'Cache.get', kind: 'method', span: 'L7-L9', signature: 'get(key)' },
+        { name: 'Cache', kind: 'class', span: 'L6-L10' }] });
+    assert.equal(text, 'grafly skeleton — a.js\n- L1-L3  async function load(path)\n' +
+        '- L5-L5  function parse  parse = (s)\n- L7-L9  method Cache.get  get(key)\n- L6-L10  class Cache\n');
+});
+
+test('skeleton keeps the name when the signature only mentions it as a parameter', () => {
+    for (const name of ['left', 'rght']) {
+        const text = formatSkeleton({ file: 'api.R', entries: [
+            { name, kind: 'function', span: 'L1-L1', signature: 'function(left, rght)' }] });
+        assert.match(text, new RegExp(`- L1-L1  function ${name}  function\\(left, rght\\)`));
+    }
 });
 
 test('pronouns and articles are never the symbol of a definition-file question', () => {
