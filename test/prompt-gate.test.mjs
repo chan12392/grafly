@@ -350,27 +350,29 @@ test('auto-build root accepts git checkouts and leaves loose directories and hom
 
 test('runtime, config and package-cache directories never auto-index', (t) => {
   const f = fixture(t);
+  const volume = resolve(sep);
+  const otherHome = join(volume, 'nonexistent-home');
   // Pure path checks: these need no filesystem — the denylist matches components.
   for (const dir of [
-    join('C:\\', 'Users', 'x', 'AppData', 'Local', 'Beakho', 'harness'), // the observed counterexample
-    join('C:\\', 'proj', 'node_modules', 'dep'),
-    join('C:\\', 'ProgramData', 'svc'),
+    join(volume, 'Users', 'x', 'AppData', 'Local', 'Beakho', 'harness'), // the observed counterexample
+    join(volume, 'proj', 'node_modules', 'dep'),
+    join(volume, 'ProgramData', 'svc'),
   ]) assert.equal(runtimeDir(dir), true, dir);
   // The dot rule applies only to the first segment under home.
-  assert.equal(runtimeDir(join('C:\\', 'Users', 'x', '.config', 'tool'), join('C:\\', 'Users', 'x')), true);
+  assert.equal(runtimeDir(join(volume, 'Users', 'x', '.config', 'tool'), join(volume, 'Users', 'x')), true);
   assert.equal(runtimeDir(join('/', 'home', 'x', '.cache', 'y'), join('/', 'home', 'x')), true);
-  assert.equal(runtimeDir(join('C:\\', 'Users', 'x', '.config', 'tool'), 'C:\\nonexistent-home'), false);
+  assert.equal(runtimeDir(join(volume, 'Users', 'x', '.config', 'tool'), otherHome), false);
   // Hidden worktree dirs inside a project are legitimate working trees.
-  assert.equal(runtimeDir(join('C:\\', 'Users', 'x', 'proj', '.claude', 'worktrees', 'w'), join('C:\\', 'Users', 'x')), false);
+  assert.equal(runtimeDir(join(volume, 'Users', 'x', 'proj', '.claude', 'worktrees', 'w'), join(volume, 'Users', 'x')), false);
   // The OS temp dir stays allowed: tests and scratch work legitimately live there.
   assert.equal(runtimeDir(tmpdir()), false);
   assert.equal(runtimeDir(join(f.root, 'AppData', 'x')), false, 'fixture dirs sit under tmpdir');
   // autoBuildRoot returns null for each of them — no stamp, no spawn, no hint.
   for (const dir of [
-    join('C:\\', 'Users', 'x', 'AppData', 'Local', 'Beakho', 'harness'),
-    join('C:\\', 'proj', 'node_modules', 'dep'),
-  ]) assert.equal(autoBuildRoot(dir, 'C:\\nonexistent-home'), null, dir);
-  assert.equal(autoBuildRoot(join('C:\\', 'Users', 'x', '.config', 'tool'), join('C:\\', 'Users', 'x')), null);
+    join(volume, 'Users', 'x', 'AppData', 'Local', 'Beakho', 'harness'),
+    join(volume, 'proj', 'node_modules', 'dep'),
+  ]) assert.equal(autoBuildRoot(dir, otherHome), null, dir);
+  assert.equal(autoBuildRoot(join(volume, 'Users', 'x', '.config', 'tool'), join(volume, 'Users', 'x')), null);
   const realRuntime = join(homedir(), 'AppData', 'Local', 'Beakho', 'harness');
   assert.equal(autoBuildRoot(realRuntime), null);
   // End-to-end on a real excluded dir outside any index (Windows: ProgramData is writable).
