@@ -230,10 +230,12 @@ test('file-only queries compact one indexed declaration and preserve ambiguous o
 
 test('pronouns and articles are never the symbol of a definition-file question', () => {
     for (const text of ['Where is it defined?', 'which file defines this', 'Where is that defined?',
-        'where is the defined', 'Which file defines IT? Return only the path.', 'it 정의된 파일'])
+        'where is the defined', 'Which file defines IT? Return only the path.', 'it 정의된 파일',
+        'which file defines a'])
         assert.equal(definitionFileSymbol(text), null, text);
     for (const [text, name] of [['Where is format defined?', 'format'], ['which file defines it2', 'it2'],
-        ['Where is self defined?', 'self'], ['which file defines foo.it', 'foo.it']])
+        ['Where is self defined?', 'self'], ['which file defines foo.it', 'foo.it'],
+        ['Which file defines A?', 'A'], ['Where is I defined?', 'I']])
         assert.equal(definitionFileSymbol(text), name, text);
     assert.deepEqual([...queryIdentifiers('Where is it defined?')], []);
     assert.deepEqual([...queryIdentifiers('Where is `it` defined?')], ['it']);

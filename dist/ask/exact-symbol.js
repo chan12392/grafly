@@ -19,7 +19,10 @@ export function definitionFileSymbol(prompt) {
     const english = /^(?:which (?:source )?file defines ([\w$.]+)|where is ([\w$.]+) defined)\s*\??(?:\s*return (?:only|just) (?:its |the )?(?:relative )?(?:file )?path\.?)?$/i.exec(text);
     const korean = /^([\w$.]+)\s*(?:(?:함수|심볼)(?:가|이)?\s*)?정의(?:된\s*파일(?:의)?(?:\s*경로)?|\s*파일(?:\s*경로)?)(?:만\s*(?:알려줘|알려주세요)|은\s*어디(?:야|인가요))?[?.!]?$/u.exec(text);
     const name = english?.[1] ?? english?.[2] ?? korean?.[1];
-    return name && !NON_SYMBOL_WORDS.has(name.toLowerCase()) &&
+    // A single capital letter ("A", "I") is a plausible class or type name, not
+    // the article or pronoun it spells in lower case.
+    const stopWord = name && NON_SYMBOL_WORDS.has(name.toLowerCase()) && !/^[A-Z]$/.test(name);
+    return name && !stopWord &&
         /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(name) ? name : null;
 }
 
