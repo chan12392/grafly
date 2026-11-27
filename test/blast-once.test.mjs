@@ -28,7 +28,8 @@ test('an unchanged blast radius is shown once per session until the context is c
 
 test('a subagent remembers its blast radii apart from its parent session', () => {
     assert.equal(contextKey({ session_id: 's1' }), 's1');
-    assert.equal(contextKey({ session_id: 's1', agent_id: 'a/7' }), 's1--a7');
+    assert.match(contextKey({ session_id: 's1', agent_id: 'a/7' }), /^s1--[0-9a-f]{16}$/);
+    assert.notEqual(contextKey({ session_id: 's1', agent_id: 'a/7' }), contextKey({ session_id: 's1', agent_id: 'a7' }));
     assert.equal(contextKey({ thread_id: 't1' }), 't1');
     const root = fixture();
     assert.equal(blastIsNew(root, contextKey({ session_id: 's1' }), 'radius A', 0), true);

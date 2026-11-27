@@ -220,7 +220,8 @@ export function contextKey(input) {
     const session = input?.session_id || input?.thread_id || process.env.CODEX_THREAD_ID;
     if (!session)
         return undefined;
-    const agent = typeof input?.agent_id === 'string' ? input.agent_id.replace(/[^\w-]/g, '') : '';
+    const agent = typeof input?.agent_id === 'string' && input.agent_id
+        ? createHash('sha256').update(input.agent_id).digest('hex').slice(0, 16) : '';
     return agent ? `${session}--${agent}` : session;
 }
 export function forgetShown(dir, sessionId) {
