@@ -220,10 +220,12 @@ test("ambiguous call sites surface instead of a silent undercount; abstain suppr
   assert.match(r2.limitations.join(" "), /target the bare name/);
   // A miss offers near-miss suggestions and the grep escape hatch instead
   // of dead-ending into a full-tree grep.
-  const miss = spawnSync(process.execPath, [cli, "callers", "heler"], { cwd: d, windowsHide: true, encoding: "utf8" });
-  assert.equal(miss.status, 1);
-  assert.match(miss.stderr, /near matches: helper/);
-  assert.match(miss.stderr, /grafly grep/);
+  for (const typo of ["heler", "h_e_lx_er"]) {
+    const miss = spawnSync(process.execPath, [cli, "callers", typo], { cwd: d, windowsHide: true, encoding: "utf8" });
+    assert.equal(miss.status, 1, typo);
+    assert.match(miss.stderr, /near matches: helper/);
+    assert.match(miss.stderr, /grafly grep/);
+  }
 });
 
 test("retrieval estimates preserve the measured rate and respect exact-format replies", () => {

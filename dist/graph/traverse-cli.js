@@ -115,7 +115,8 @@ function nearMisses(graph, query, limit = 5) {
             (name.length >= 3 && (q.includes(name) || qNorm.includes(nameNorm))))
             s = 0;
         else {
-            const d = Math.min(boundedLevenshtein(q, name, 2), boundedLevenshtein(qNorm, nameNorm, 2));
+            // Erasing separators from both strings maps each edit to at most one edit.
+            const d = boundedLevenshtein(qNorm, nameNorm, 2);
             if (d <= 2)
                 s = d + 1;
         }
