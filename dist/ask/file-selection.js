@@ -16,9 +16,11 @@ export function fileFirstRoundRobin(ranked, limit = Number.POSITIVE_INFINITY) {
     const grouped = new Map();
     for (const candidate of ranked) {
         const queue = grouped.get(candidate.group);
-        if (queue)
-            queue.push(candidate.value);
-        else {
+        if (queue) {
+            // Every other known group emits a leader before this additional value.
+            if (queue.length < cap - grouped.size + 1)
+                queue.push(candidate.value);
+        } else {
             grouped.set(candidate.group, [candidate.value]);
             if (grouped.size === cap)
                 break;

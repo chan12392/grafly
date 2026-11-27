@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { fileFirstRoundRobin } from '../dist/ask/file-selection.js';
 
 const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 
@@ -27,6 +28,20 @@ function grafly(root, ...args) {
     return result.stdout;
 }
 const ranked = (out) => out.split('\n').filter((line) => /^\d+\. /.test(line));
+
+test('bounded file selection skips a tail that cannot appear even before a late group', () => {
+    let tailReads = 0;
+    const entries = [
+        {group: 'a', value: 'a1'}, {group: 'b', value: 'b1'},
+        {group: 'a', value: 'a2'}, {group: 'a', value: 'a3'},
+        {group: 'a', get value() { tailReads++; return 'a4'; }},
+        {group: 'c', value: 'c1'},
+    ];
+    assert.deepEqual(fileFirstRoundRobin(entries, 4), ['a1', 'b1', 'c1', 'a2']);
+    assert.equal(tailReads, 0);
+    assert.deepEqual(fileFirstRoundRobin(entries), ['a1', 'b1', 'c1', 'a2', 'a3', 'a4']);
+    assert.equal(tailReads, 1);
+});
 
 test('ask lists each document once before repeating a second section of it', (t) => {
     const section = (n) => `## Telemetry queue part ${n}\n\n` +
