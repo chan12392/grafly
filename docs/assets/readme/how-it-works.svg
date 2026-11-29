@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="478" viewBox="0 0 1120 478" role="img" aria-labelledby="title desc">
+  <title id="title">From repository to terminal</title>
+  <desc id="desc">Source code, docs and PDFs enter grafly build. Tree-sitter supplies a symbol and call graph, while document extraction adds excerpts to the local .grafly directory. Embedded XERJ full-text search supplies candidates for ask. Grep searches indexed source. Callers follows call edges. Optional hooks bring results to Codex, Claude Code and other terminal agents.</desc>
+  <rect width="1120" height="478" fill="#102b28"/>
+  <g font-family="'Segoe UI', Arial, Helvetica, sans-serif">
+    <text x="51" y="79" fill="#f7f5e9" font-size="53" font-weight="700" letter-spacing="-1.4">From repository to terminal</text>
+    <text x="54" y="125" fill="#c7d8ce" font-size="23">Grafly indexes the repository locally so an agent can retrieve the relevant context.</text>
+  </g>
+  <!-- A single directed path joins the five stages. Icons are drawn in the same stroke. -->
+  <g fill="none" stroke="#729987" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M169 222H276m-9 -8 9 8-9 8M389 222H496m-9 -8 9 8-9 8M609 222H716m-9 -8 9 8-9 8M829 222H936m-9 -8 9 8-9 8"/>
+  </g>
+  <g fill="none" stroke="#a6edbd" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M87 198H108L116 207H150V245H87Z M87 216H150"/>
+    <path d="M317 204L337 222L360 198 M337 222L361 245"/>
+    <g fill="#102b28"><circle cx="314" cy="201" r="7"/><circle cx="337" cy="222" r="7"/><circle cx="361" cy="198" r="7"/><circle cx="361" cy="245" r="7"/></g>
+    <path d="M528 205V239C528 253 590 253 590 239V205 M528 222C528 236 590 236 590 222"/>
+    <ellipse cx="559" cy="205" rx="31" ry="10"/>
+    <rect x="746" y="196" width="65" height="52" rx="4"/>
+    <path d="M758 211L769 222L758 233 M777 234H791"/>
+    <path d="M970 213V199H1026V235H1016 M960 210H1014V244H982L973 252V244H960Z M971 222H998 M971 232H989"/>
+  </g>
+  <g font-family="'Segoe UI', Arial, Helvetica, sans-serif" text-anchor="middle">
+    <g fill="#f7f5e9" font-size="26" font-weight="600">
+      <text x="118" y="301">Repository</text>
+      <text x="338" y="301" font-family="Consolas, 'Liberation Mono', Menlo, monospace" font-size="25">grafly build</text>
+      <text x="558" y="301" font-family="Consolas, 'Liberation Mono', Menlo, monospace" font-size="25">.grafly/</text>
+      <text x="778" y="301">Queries</text>
+      <text x="998" y="301">Agent hooks</text>
+    </g>
+    <g fill="#c7d8ce" font-size="20">
+      <text x="118" y="338">Source files,</text><text x="118" y="366">docs and PDFs</text>
+      <text x="338" y="338">Tree-sitter parsing,</text><text x="338" y="366">text extraction</text>
+      <text x="558" y="338">Call graph and</text><text x="558" y="366">document excerpts</text>
+      <text x="778" y="338" font-family="Consolas, 'Liberation Mono', Menlo, monospace" font-size="18">ask · grep · callers</text>
+      <text x="998" y="338">Codex, Claude Code</text><text x="998" y="366">and other agents</text>
+    </g>
+  </g>
+  <path d="M54 396H1066" stroke="#56786c" fill="none"/>
+  <text x="54" y="431" font-family="'Segoe UI', Arial, Helvetica, sans-serif" font-size="20" fill="#b2c9be">Embedded XERJ supplies full-text candidates for ask. Grep scans indexed source. Callers follows call edges.</text>
+  <text x="54" y="458" font-family="'Segoe UI', Arial, Helvetica, sans-serif" font-size="16" fill="#b2c9be">Local CLI architecture · Grafly 6695292 · 2026-11-29</text>
+</svg>

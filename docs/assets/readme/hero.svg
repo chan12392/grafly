@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+  <title id="title">Grafly — Local code context graph for terminal agents</title>
+  <desc id="desc">An import alias connects a call site to its definition. Grafly resolved 90,000 aliased calls in the synthetic benchmark recorded on 2026-09-19. Four local ask queries on 2026-11-29 used an estimated 66–96% fewer tokens than reading their covered source files in full.</desc>
+  <rect width="1280" height="640" fill="#102b28"/>
+  <g font-family="'Segoe UI', Arial, Helvetica, sans-serif" fill="#f7f5e9">
+    <text x="58" y="254" font-size="160" font-weight="700" letter-spacing="-6">Grafly</text>
+    <text x="65" y="320" font-size="32">Local code context graph for terminal agents</text>
+  </g>
+
+  <!-- An aliased call site and its resolved definition share the highlighted route. -->
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <g stroke="#356159" stroke-width="3">
+      <path d="M766 192H826L872 146H951L1007 90H1112"/>
+      <path d="M822 254H877L943 188H1013L1053 148H1171"/>
+      <path d="M920 254H1010L1058 302H1138"/>
+      <path d="M901 362H962L1008 316H1047L1095 364H1193"/>
+      <path d="M954 254V216L1011 159V119L1052 78"/>
+    </g>
+    <g stroke="#97e8b5" stroke-width="7">
+      <path d="M766 314H828L888 254H954L1037 171H1097L1148 120H1200"/>
+    </g>
+    <g fill="#102b28" stroke="#598578" stroke-width="3">
+      <circle cx="766" cy="192" r="6"/><circle cx="1112" cy="90" r="6"/>
+      <circle cx="822" cy="254" r="6"/><circle cx="1171" cy="148" r="6"/>
+      <circle cx="1138" cy="302" r="6"/><circle cx="901" cy="362" r="6"/>
+      <circle cx="1193" cy="364" r="6"/><circle cx="1052" cy="78" r="6"/>
+    </g>
+    <g fill="#102b28" stroke="#97e8b5" stroke-width="4">
+      <circle cx="766" cy="314" r="10"/><circle cx="954" cy="254" r="9"/>
+    </g>
+    <rect x="1191" y="111" width="18" height="18" fill="#97e8b5"/>
+  </g>
+  <g font-family="Consolas, 'Liberation Mono', Menlo, monospace" font-size="22" fill="#bdedd1">
+    <text x="756" y="354">w5()</text><text x="1210" y="84" text-anchor="end">work()</text>
+  </g>
+
+  <path d="M64 420H1216" fill="none" stroke="#56786c"/>
+  <path d="M626 454V583" fill="none" stroke="#45685d"/>
+  <g font-family="'Segoe UI', Arial, Helvetica, sans-serif">
+    <g font-size="64" font-weight="600" fill="#a6edbd">
+      <text x="63" y="502">90,000</text>
+      <text x="676" y="502">66–96%</text>
+    </g>
+    <g font-size="26" fill="#f7f5e9">
+      <text x="66" y="543">Aliased call edges resolved</text>
+      <text x="678" y="543">Fewer estimated tokens than full-file reads</text>
+    </g>
+    <g font-size="19" fill="#b2c9be">
+      <text x="66" y="582">Synthetic repository · 2026-09-19</text>
+      <text x="678" y="582">Four Grafly queries · Windows x64 · 2026-11-29</text>
+    </g>
+  </g>
+</svg>
