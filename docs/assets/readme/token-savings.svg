@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="552" viewBox="0 0 1120 552" role="img" aria-labelledby="title desc">
+  <title id="title">How many tokens does ask return?</title>
+  <desc id="desc">Full source files versus the Grafly ask context, in estimated tokens. Import aliases: 2,334 versus 297, 87% saved. Cached answers: 7,183 versus 309, 96% saved. Brain mining: 1,479 versus 501, 66% saved. Test runner: 5,438 versus 320, 94% saved. Measured 2026-11-29 in the Grafly checkout. Commands, query scopes and baseline definitions are in measurements.md beside this image.</desc>
+  <rect width="1120" height="552" fill="#f7f6ee"/>
+  <g font-family="'Segoe UI', Arial, Helvetica, sans-serif" fill="#162f2b">
+    <text x="52" y="79" font-size="53" font-weight="700" letter-spacing="-1.4">How many tokens does ask return?</text>
+    <text x="55" y="124" font-size="23">Four queries on Grafly’s own repository, each with up to three source excerpts.</text>
+    <rect x="55" y="153" width="24" height="14" fill="#7c9183"/>
+    <text x="90" y="168" font-size="20">Full source files</text>
+    <rect x="260" y="153" width="24" height="14" fill="#10432f"/>
+    <text x="295" y="168" font-size="20">Returned context</text>
+    <g font-size="18" font-weight="600" fill="#425f56">
+      <text x="55" y="221">Query</text>
+      <text x="442" y="221">Estimated tokens</text>
+      <text x="841" y="221" text-anchor="end">Full files</text>
+      <text x="942" y="221" text-anchor="end">Context</text>
+      <text x="1064" y="221" text-anchor="end">Saved</text>
+    </g>
+    <path d="M55 236H1065M55 448H1065" fill="none" stroke="#b4c4b9"/>
+    <g font-size="21">
+      <text x="55" y="277">How are import aliases resolved?</text>
+      <text x="55" y="329">When are cached answers invalidated?</text>
+      <text x="55" y="381">How does Brain mine rules?</text>
+      <text x="55" y="433">How are tests run?</text>
+    </g>
+    <!-- All bars share a zero and a scale of 300 SVG units per 7,183 tokens. -->
+    <g fill="#7c9183">
+      <rect x="442" y="260" width="97.48" height="18"/>
+      <rect x="442" y="312" width="300" height="18"/>
+      <rect x="442" y="364" width="61.77" height="18"/>
+      <rect x="442" y="416" width="227.12" height="18"/>
+    </g>
+    <g fill="#10432f">
+      <rect x="442" y="260" width="12.40" height="18"/>
+      <rect x="442" y="312" width="12.91" height="18"/>
+      <rect x="442" y="364" width="20.92" height="18"/>
+      <rect x="442" y="416" width="13.36" height="18"/>
+    </g>
+    <g font-family="Consolas, 'Liberation Mono', Menlo, monospace" font-size="24" text-anchor="end">
+      <text x="841" y="277">2,334</text><text x="942" y="277">297</text><text x="1064" y="277" fill="#16593d">87%</text>
+      <text x="841" y="329">7,183</text><text x="942" y="329">309</text><text x="1064" y="329" fill="#16593d">96%</text>
+      <text x="841" y="381">1,479</text><text x="942" y="381">501</text><text x="1064" y="381" fill="#16593d">66%</text>
+      <text x="841" y="433">5,438</text><text x="942" y="433">320</text><text x="1064" y="433" fill="#16593d">94%</text>
+    </g>
+    <g font-size="19" fill="#425f56">
+      <text x="55" y="487">The baseline counts each covered source file once per query. Grafly estimates one token per four characters.</text>
+      <text x="55" y="519">2026-11-29 · Windows x64 · Node 22.23.2 · Grafly 6695292 · Local lexical search</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="474" viewBox="0 0 1120 474" role="img" aria-labelledby="title desc">
+  <title id="title">Resolving aliased calls</title>
+  <desc id="desc">Historical callers benchmark, recorded 2026-09-19 on the project maintainer's machine. A synthetic repository has 600 same-name matches and 91,200 total edges. Grafly resolved all 90,000 aliased call edges in 0.95 seconds. Graft 0.18.0 resolved zero in 3.4 seconds.</desc>
+  <rect width="1120" height="474" fill="#f7f6ee"/>
+  <g font-family="'Segoe UI', Arial, Helvetica, sans-serif" fill="#162f2b">
+    <text x="52" y="79" font-size="53" font-weight="700" letter-spacing="-1.4">Resolving aliased calls</text>
+    <text x="55" y="127" font-size="23">A synthetic repo with 600 same-name matches and 91,200 total edges.</text>
+    <text x="55" y="161" font-size="21" fill="#425f56">Every call uses a renamed import, such as <tspan font-family="Consolas, 'Liberation Mono', Menlo, monospace" fill="#176447">import {work as w5}</tspan></text>
+
+    <g font-size="18" font-weight="600" fill="#425f56">
+      <text x="55" y="224">Tool</text><text x="282" y="224">Resolved call edges</text>
+      <text x="1064" y="224" text-anchor="end">Callers time</text>
+    </g>
+    <path d="M55 238H1065M55 375H1065" stroke="#b4c4b9" fill="none"/>
+    <g font-size="26" font-weight="600">
+      <text x="55" y="289">Grafly</text><text x="55" y="350">Graft 0.18.0</text>
+    </g>
+    <g fill="#d7e2d7">
+      <rect x="282" y="267" width="510" height="23"/><rect x="282" y="328" width="510" height="23"/>
+    </g>
+    <rect x="282" y="267" width="510" height="23" fill="#24734f"/>
+    <path d="M282 325V354" stroke="#425f56" stroke-width="2"/>
+    <g font-family="Consolas, 'Liberation Mono', Menlo, monospace" font-size="28">
+      <text x="906" y="289" text-anchor="end">90,000</text><text x="906" y="350" text-anchor="end">0</text>
+      <text x="1064" y="289" text-anchor="end">0.95 s</text><text x="1064" y="350" text-anchor="end">3.4 s</text>
+    </g>
+    <text x="55" y="426" font-size="19" fill="#425f56">Recorded on the maintainer’s machine · 2026-09-19 · AGENTS.md</text>
+  </g>
+</svg>
