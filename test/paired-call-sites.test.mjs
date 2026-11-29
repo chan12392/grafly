@@ -1,11 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { executeCliRequest } from "../dist/search/cli-request.js";
 
 const cli = resolve("dist/cli.js");
+
+test("resident callers drops a stale quote and reads its new line after a rebuild", async t => {
+    const cwd = mkdtempSync(join(tmpdir(), "grafly-resident-citation-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const source = "export function target() {}\nexport function caller() { target(); }\n";
+    const file = join(cwd, "api.js");
+    async function run(...argv) {
+        const reply = await executeCliRequest({ command: argv[0], argv, cwd });
+        assert.equal(reply.exitCode, 0, reply.stderr);
+        return reply.stdout;
+    }
+    async function hit() {
+        const { matches } = JSON.parse(await run("callers", "target", "--no-refresh", "--json"));
+        return matches[0].hits.find(row => row.id === "api.js#caller");
+    }
+    writeFileSync(file, source);
+    await run("build");
+    assert.equal((await hit()).callSite.line, 2);
+    writeFileSync(file, "\n" + source);
+    assert.equal((await hit()).callSite, undefined);
+    await run("build");
+    assert.equal((await hit()).callSite.line, 3);
+});
 
 for (const target of ["left", "right"]) {
     test("callers cites the resolved invocation imported from " + target, () => {
