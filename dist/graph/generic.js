@@ -816,7 +816,7 @@ function tagsExtract(query, root, rel, mkDef, defs, rawEdges, langName, bindings
         if (defNameAt.has(c.at))
             continue;
         const enc = enclosing(c.at);
-        const edge = { source: enc ? enc.id : rel, relation: "calls", file: rel, name: c.name };
+        const edge = { source: enc ? enc.id : rel, relation: "calls", callLine: c.node.startPosition.row + 1, file: rel, name: c.name };
         stampImport(edge, c.node, bindings, qualifierOf);
         rawEdges.push(edge);
     }

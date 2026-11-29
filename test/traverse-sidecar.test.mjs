@@ -30,11 +30,17 @@ test("traverse sidecar: emitted, slim, and callers identical without it", () => 
     for (const n of slim.nodes) {
         for (const k of ["id", "name", "kind", "path", "span"])
             assert.ok(n[k] !== undefined, `node ${n.id} missing ${k}`);
-        for (const k of ["signature", "summary", "crux", "body_hash", "body_text", "exported"])
+        if (n.kind === "file") assert.match(n.body_hash, /^[0-9a-f]{64}$/);
+        else assert.equal(n.body_hash, undefined);
+        for (const k of ["signature", "summary", "crux", "body_text", "exported"])
             assert.equal(n[k], undefined, `node ${n.id} leaks ${k}`);
     }
     for (const e of slim.edges) {
-        assert.deepEqual(Object.keys(e).sort(), ["relation", "source", "target"]);
+        if (e.callLine !== undefined) {
+            assert.equal(e.relation, "calls");
+            assert.ok(Number.isInteger(e.callLine) && e.callLine > 0);
+        }
+        assert.deepEqual(Object.keys(e).filter(k => k !== "callLine").sort(), ["relation", "source", "target"]);
     }
     assert.ok(statSync(sidecar).size < statSync(wiring).size, "sidecar is smaller than wiring.json");
 

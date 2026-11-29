@@ -101,7 +101,7 @@ export function walkAdjacency(graph, direction) {
             continue;
         const key = direction === "in" ? e.target : e.source;
         const other = direction === "in" ? e.source : e.target;
-        const entry = { other, relation: e.relation };
+        const entry = { other, relation: e.relation, ...(direction === "in" && e.callLine ? { callLine: e.callLine } : {}) };
         const arr = adj.get(key);
         if (arr)
             arr.push(entry);
@@ -117,11 +117,11 @@ export function walkFromSeeds(adj, byId, seeds, maxDepth) {
     for (let depth = 1; depth <= maxDepth && frontier.length > 0; depth++) {
         const next = [];
         for (const current of frontier) {
-            for (const { other, relation } of adj.get(current) ?? []) {
+            for (const { other, relation, callLine } of adj.get(current) ?? []) {
                 if (visited.has(other))
                     continue;
                 visited.add(other);
-                hits.push({ node: byId.get(other) ?? null, id: other, relation, depth });
+                hits.push({ node: byId.get(other) ?? null, id: other, relation, depth, ...(depth === 1 && callLine ? { callLine } : {}) });
                 next.push(other);
             }
         }

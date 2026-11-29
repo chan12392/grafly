@@ -28,7 +28,7 @@ import { archiveIndex } from '../context/archive-index.js';
 import { loadGraphCached, loadTraverseCached } from "./load.js";
 import { buildRepoMap, formatRepoMap } from "./map.js";
 import { discoverWorkspaceChildren } from "./scopes.js";
-import { callersSavings, headerOf, hitLine, looseNoteFor, judgeAndRank, circuitVerdictLine, circuitLogPath, logCircuit, walkAdjacency, sharedEdgeWalk, parseCallersOptions, symbolJson, hitJson, unresolvedCallers } from "./traverse-cli.js";
+import { callSiteReader, callersSavings, headerOf, hitLine, looseNoteFor, judgeAndRank, circuitVerdictLine, circuitLogPath, logCircuit, walkAdjacency, sharedEdgeWalk, parseCallersOptions, symbolJson, hitJson, unresolvedCallers } from "./traverse-cli.js";
 import { resolveSymbol } from "./traverse.js";
 import { cwdContextTokens } from "../circuit/judge.js";
 import { recordFollowup } from "../circuit/feedback.js";
@@ -647,9 +647,12 @@ export function federateCallers(root, override, symbol, opts = {}) {
             ? matches.slice(0, topN) : matches;
         const adj = walkAdjacency(graph, direction);
         const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+        const addSite = callSiteReader(childRoot, byId);
         const results = shown.map((m) => {
             const hits = sharedEdgeWalk(graph, adj, byId, m, direction, depth);
-            return { symbol: m, hits: hits.slice(0, hitLimit), overflow: Math.max(0, hits.length - hitLimit) };
+            const visible = hits.slice(0, hitLimit);
+            visible.forEach(addSite);
+            return { symbol: m, hits: visible, overflow: Math.max(0, hits.length - hitLimit) };
         });
         const { ambiguous, nameRefs } = unresolvedCallers(graph, matches, adj, direction);
         const limitations = [];

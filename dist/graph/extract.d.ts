@@ -18,6 +18,7 @@ export declare function languageLabelOf(path: string): string | null;
  * matching `name`/`specifier` against the repo-wide node index.
  */
 export interface RawEdge {
+    callLine?: number;
     source: string;
     relation: Relation;
     file: string;

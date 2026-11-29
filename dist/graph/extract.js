@@ -589,7 +589,14 @@ function walk(node, ctx, out, edges, minted) {
         const isConsumedRClassCall = consumedCallee === "R6Class" || (consumedCallee === "list" && rIsMixinContainer(node));
         const callee = isConsumedRClassCall ? null : calleeName(node, ctx.lang);
         if (callee) {
+            const fn = node.childForFieldName("function");
+            const token = [node.childForFieldName("name"), fn, fn?.childForFieldName("attribute"),
+                fn?.childForFieldName("property"), fn?.childForFieldName("field"),
+                node.childForFieldName("type")].find(part => part && part.text === callee.name);
+            const callLine = token ? token.startPosition.row + 1 :
+                node.startPosition.row === node.endPosition.row ? node.startPosition.row + 1 : undefined;
             const callEdge = {
+                ...(callLine ? { callLine } : {}),
                 source: ctx.parentId,
                 relation: "calls",
                 name: callee.name,

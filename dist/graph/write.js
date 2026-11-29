@@ -82,6 +82,7 @@ export function writeGraph(graph, outDir) {
  * everything else stays in wiring.json only. */
 function traverseNode(n) {
     const out = { id: n.id, name: n.name, kind: n.kind, path: n.path, span: n.span, origin: n.origin };
+    if (n.kind === "file") out.body_hash = n.body_hash;
     if (n.chars !== undefined)
         out.chars = n.chars;
     return out;
@@ -92,7 +93,7 @@ function writeTraverseAtomic(sorted, path) {
     safePath.assertNoSymlinks(path);
     const slim = {
         nodes: sorted.nodes.map(traverseNode),
-        edges: sorted.edges.map((e) => ({ source: e.source, relation: e.relation, target: e.target })),
+        edges: sorted.edges.map((e) => ({ source: e.source, relation: e.relation, target: e.target, ...(e.callLine ? { callLine: e.callLine } : {}) })),
         ...(sorted.ambiguousCalls ? { ambiguousCalls: sorted.ambiguousCalls } : {}),
     };
     const tmp = `${path}.${randomUUID()}.tmp`;

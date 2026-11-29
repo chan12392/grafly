@@ -16,7 +16,7 @@ import type { GraphV1, NodeV1, Relation } from "./types.js";
  * the symbol — callers / blast radius), `out` = outgoing edges (what the symbol
  * points at — callees). */
 export type Direction = "in" | "out";
-export type WalkAdjacency = Map<string, Array<{ other: string; relation: Relation }>>;
+export type WalkAdjacency = Map<string, Array<{ other: string; relation: Relation; callLine?: number }>>;
 export declare function walkAdjacency(graph: GraphV1, direction: Direction): WalkAdjacency;
 export declare function walkFromSeeds(adj: WalkAdjacency, byId: Map<string, NodeV1>, seeds: NodeV1[], maxDepth: number): EdgeHit[];
 /** A resolved symbol-search hit. Reserved for future disambiguation metadata
@@ -56,6 +56,8 @@ export declare function stripOrdinals(idTail: string): string;
  * real node in the graph (e.g. an unresolved import module string) — such
  * hits are kept, labeled by the raw id, rather than dropped. */
 export interface EdgeHit {
+    callLine?: number;
+    callSite?: { line: number; text: string };
     node: NodeV1 | null;
     id: string;
     relation: Relation;

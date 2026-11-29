@@ -23,7 +23,7 @@ test('Java arity narrowing still selects one overload', () => {
     const result = resolveSources({
         'C.java': 'class C { void save(int x) {} void save(int x, int y) {} void run() { save(1, 2); } }',
     });
-    assert.deepEqual(result.calls, [{ source: 'C.java#C.run', target: 'C.java#C.save~2', relation: 'calls', confidence: 'extracted' }]);
+    assert.deepEqual(result.calls, [{ source: 'C.java#C.run', target: 'C.java#C.save~2', relation: 'calls', confidence: 'extracted', callLine: 1 }]);
     assert.deepEqual(result.dropped, []);
 });
 
@@ -32,7 +32,7 @@ test('a unique same-file method wins over a same-named owner in another file', (
         'one/C.java': 'class C { void save(int x) {} void run() { save(1); } }',
         'two/C.java': 'class C { void save(int x) {} }',
     });
-    assert.deepEqual(result.calls, [{ source: 'one/C.java#C.run', target: 'one/C.java#C.save', relation: 'calls', confidence: 'extracted' }]);
+    assert.deepEqual(result.calls, [{ source: 'one/C.java#C.run', target: 'one/C.java#C.save', relation: 'calls', confidence: 'extracted', callLine: 1 }]);
     assert.deepEqual(result.dropped, []);
 });
 

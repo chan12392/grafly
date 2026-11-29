@@ -12,7 +12,9 @@
  * federation path (`workspace.js`), so both surfaces render identical reports.
  */
 import { exitCommand } from "../util/cli-exit.js";
-import { resolve, join } from "node:path";
+import { resolve, join, relative, isAbsolute, sep } from "node:path";
+import { realpathSync, readFileSync } from "node:fs";
+import { contentHash } from "../util/id.js";
 import { fileReader, referenceLine, wordRe } from "../blast/evidence.js";
 import { contextDirFor } from "../context/node-file.js";
 import { withSavings, savingsFor } from "../context/savings.js";
@@ -47,11 +49,37 @@ export function headerOf(n) {
  * references the symbol. An edge that says "total calls add" is a claim; the line
  * under it is the evidence, and it saves opening the file to check.
  */
+/** Attach one indexed direct invocation only while its caller file matches the indexed bytes. */
+export function callSiteReader(root, byId) {
+    const cache = new Map();
+    return (hit) => {
+        if (!hit.callLine || !hit.node) return;
+        const path = hit.node.path;
+        const hash = byId.get(path)?.body_hash;
+        if (!hash) return;
+        if (!cache.has(path)) {
+            let lines = null;
+            try {
+                const file = realpathSync(resolve(root, path));
+                const inside = relative(realpathSync(root), file);
+                if (!isAbsolute(inside) && inside.split(sep)[0] !== "..") {
+                    const source = readFileSync(file, "utf8");
+                    if (contentHash(source) === hash) lines = source.split(/\r?\n/);
+                }
+            } catch { /* Source can disappear after indexing. */ }
+            cache.set(path, lines);
+        }
+        const text = cache.get(path)?.[hit.callLine - 1]?.trim();
+        if (text) hit.callSite = { line: hit.callLine, text };
+    };
+}
+
 export function hitLine(direction, hit, showDepth, quote) {
     const arrow = ARROW[direction];
     const depthTag = showDepth ? ` [depth ${hit.depth}]` : "";
     const label = hit.node ? `${hit.node.kind} ${hit.node.name} ${hit.node.path}:${hit.node.span}` : `${hit.id} (unresolved import)`;
     const line = `  ${hit.relation} ${arrow} ${label}${depthTag}`;
+    if (hit.callSite) return `${line}\n      ${hit.callSite.line}: ${hit.callSite.text}`;
     return quote ? `${line}\n      ${quote.n}: ${quote.text.trim()}` : line;
 }
 /**
@@ -62,7 +90,7 @@ export function hitLine(direction, hit, showDepth, quote) {
  * symbol asked about, so quoting it would point at the wrong line.
  */
 function quoteFor(hit, name, read) {
-    if (!hit.node || hit.depth > 1)
+    if (!hit.node || hit.depth > 1 || hit.relation === "calls")
         return undefined;
     return referenceLine(hit.node.path, hit.node.span, [wordRe(name)], read) ?? undefined;
 }
@@ -151,6 +179,7 @@ export function symbolJson(n) {
 }
 export function hitJson(hit) {
     const out = { id: hit.id, relation: hit.relation, depth: hit.depth };
+    if (hit.callSite) out.callSite = hit.callSite;
     if (hit.node) {
         out.name = hit.node.name;
         out.kind = hit.node.kind;
@@ -269,9 +298,12 @@ export function runCallersCommand(query, dir, opts) {
     // A hub symbol (log, error, render) can have thousands of callers — an
     // agent needs the shape and a representative sample, not every line. The
     // overflow count and how-to-widen hint keep the tail discoverable.
+    const addSite = callSiteReader(root, byId);
     const results = shown.map((symbol) => {
         const hits = sharedEdgeWalk(graph, adj, byId, symbol, direction, depth);
-        return { symbol, hits: hits.slice(0, hitLimit), overflow: Math.max(0, hits.length - hitLimit) };
+        const visible = hits.slice(0, hitLimit);
+        visible.forEach(addSite);
+        return { symbol, hits: visible, overflow: Math.max(0, hits.length - hitLimit) };
     });
     // Call sites that named one of these symbols but were dropped for
     // ambiguity — recorded at build time (graph.ambiguousCalls) so the

@@ -230,12 +230,12 @@ export function resolveEdges(nodes, rawEdges, opts = {}) {
                                         : PY_EXT.test(file)
                                             ? resolvePyImport(spec, file, byId)
                                             : resolveImport(spec, file, byId);
-    const add = (source, target, relation, confidence) => {
+    const add = (source, target, relation, confidence, callLine) => {
         const key = `${source}\0${relation}\0${target}`;
         if (seen.has(key))
             return;
         seen.add(key);
-        out.push({ source, target, relation, confidence });
+        out.push({ source, target, relation, confidence, ...(callLine ? { callLine } : {}) });
     };
     for (const e of rawEdges) {
         if (e.relation === "contains" && e.targetId) {
@@ -330,7 +330,7 @@ export function resolveEdges(nodes, rawEdges, opts = {}) {
                     for (const kinds of [["function"], PY_CTOR_KINDS]) {
                         const hits = members.filter((n) => kinds.includes(n.kind));
                         if (hits.length === 1)
-                            add(e.source, hits[0].id, "calls", "extracted");
+                            add(e.source, hits[0].id, "calls", "extracted", e.callLine);
                         else if (hits.length > 1 && opts.dropped)
                             opts.dropped.push({ source: e.source, name: e.name });
                         if (hits.length)
@@ -348,7 +348,7 @@ export function resolveEdges(nodes, rawEdges, opts = {}) {
                     continue; // drop — never guess past an ambiguous owner
                 }
                 if (hit) {
-                    add(e.source, hit.id, "calls", hit.confidence);
+                    add(e.source, hit.id, "calls", hit.confidence, e.callLine);
                     continue;
                 }
                 // No owner-qualified match means the call is unresolved. A unique bare
@@ -409,7 +409,7 @@ export function resolveEdges(nodes, rawEdges, opts = {}) {
                     const importKinds = [...new Set([...callKinds, "class", "struct", "enum"])];
                     const candidates = (perFileName.get(targetFile)?.get(e.name) ?? []).filter((n) => importKinds.includes(n.kind));
                     if (candidates.length === 1) {
-                        add(e.source, candidates[0].id, "calls", "extracted");
+                        add(e.source, candidates[0].id, "calls", "extracted", e.callLine);
                         continue;
                     }
                     if (candidates.length > 1) {
@@ -436,7 +436,7 @@ export function resolveEdges(nodes, rawEdges, opts = {}) {
                 hit = resolveName(e.name, e.file, SWIFT_CTOR_KINDS, perFileName, globalName);
             }
             if (hit)
-                add(e.source, hit.id, "calls", hit.confidence); // drop unresolved calls (too noisy)
+                add(e.source, hit.id, "calls", hit.confidence, e.callLine); // drop unresolved calls (too noisy)
             else if (opts.dropped && nameCandidateCount(e.name, e.file, callKinds, perFileName, globalName) > 1)
                 // Dropped for ambiguity, not absence — the call site named a
                 // symbol that exists in several places. The edge stays out of

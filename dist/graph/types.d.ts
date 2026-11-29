@@ -48,6 +48,7 @@ export interface NodeV1 {
 }
 export type Relation = "contains" | "calls" | "imports" | "references" | "implements" | "extends";
 export interface EdgeV1 {
+    callLine?: number;
     source: string;
     target: string;
     relation: Relation;

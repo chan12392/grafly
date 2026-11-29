@@ -16,7 +16,7 @@ export interface CallersCliOptions {
 }
 export declare function sharedEdgeWalk(graph: GraphV1, adj: WalkAdjacency, byId: Map<string, NodeV1>, node: NodeV1, direction: Direction, depth: number): EdgeHit[];
 export declare function symbolJson(node: NodeV1): Pick<NodeV1, "id" | "name" | "kind" | "path" | "span">;
-export declare function hitJson(hit: EdgeHit): Pick<EdgeHit, "id" | "relation" | "depth"> & Partial<Pick<NodeV1, "name" | "kind" | "path" | "span">>;
+export declare function hitJson(hit: EdgeHit): Pick<EdgeHit, "id" | "relation" | "depth" | "callSite"> & Partial<Pick<NodeV1, "name" | "kind" | "path" | "span">>;
 /** Shared option validation and output bounds for single-repo and workspace walks. */
 export declare function parseCallersOptions(opts: CallersCliOptions): {
     direction: Direction;
@@ -58,6 +58,7 @@ export declare function headerOf(n: NodeV1): string;
  * references the symbol. An edge that says "total calls add" is a claim; the line
  * under it is the evidence, and it saves opening the file to check.
  */
+export declare function callSiteReader(root: string, byId: Map<string, NodeV1>): (hit: EdgeHit) => void;
 export declare function hitLine(direction: Direction, hit: EdgeHit, showDepth: boolean, quote?: Quote): string;
 /** A quoted source line: where the edge actually happens. */
 interface Quote {

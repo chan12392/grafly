@@ -30,7 +30,7 @@ import { dirname, extname, join } from "node:path";
 import { CACHE_DIR } from "../context/node-file.js";
 import { readJson, writeJsonAtomic } from "../util/state.js";
 /** Bump when the on-disk shape below changes. */
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 export const EXTRACT_CACHE_PREFIX = "extract";
 /**
  * Where this graft's memo lives: `<outDir>/.cache/extract.<stamp>.json`.
