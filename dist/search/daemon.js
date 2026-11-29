@@ -62,6 +62,8 @@ export async function serveSearch({ stdio = false } = {}) {
                 if (!/^(PATH|PATHEXT)$/i.test(key)) delete process.env[key];
             for (const [key, value] of Object.entries(request.env || {}))
                 if (requestEnv.test(key) && key.toUpperCase() !== "GRAFLY_SEARCH_HOME" && typeof value === "string") process.env[key] = value;
+            // Stdio clients can pass the CLI flag without running entry.js.
+            if (request.command === "callers" && request.argv.includes("--read-only")) process.env.GRAFLY_READONLY = "1";
             // The service owns its endpoint/config independently of client env.
             if (prior.GRAFLY_SEARCH_HOME) process.env.GRAFLY_SEARCH_HOME = prior.GRAFLY_SEARCH_HOME;
             const result = ["build", "callers"].includes(request.command)
