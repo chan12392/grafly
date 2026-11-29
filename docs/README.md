@@ -3,8 +3,6 @@
 ## Usage and integration
 
 - [Command output, archives and bounded reads](TOOL_OUTPUT.md)
-- [MC runtime](MC_RUNTIME.md)
-- [Installed host routing and acceptance evidence](MC_HOST_ROUTING.md)
 - [Hermes hook setup](HERMES_HOOK.md)
 - [Automatic deep indexing](AUTO_DEEP.md)
 - [Exact-symbol retrieval](EXACT_SYMBOL_RETRIEVAL.md)
@@ -14,7 +12,6 @@
 
 These documents record results at their stated revisions and dates.
 
-- [Deep indexing and MC review](DEEPIDX_MC_REVIEW.md)
 - [Hermes hook validation](HERMES_HOOK_VALIDATION.md)
 - [MC accuracy evaluation, 2026-09-21](MC_ACCURACY_EVAL_20260921.md)
 - [Initial prompt retrieval gate experiment](PROMPT_RETRIEVAL_GATE.md)

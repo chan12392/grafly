@@ -211,7 +211,7 @@ test("ambiguous call sites surface instead of a silent undercount; abstain suppr
   assert.equal(top.schema, "grafly.callers.v1");
   assert.equal(top.circuit.status, "abstained");
   assert.deepEqual(top.circuit.reasonCodes, top.circuit.reason.split("|"));
-  assert.equal(top.circuit.scoreType, "learned_ranking_weight");
+  assert.equal(top.circuit.scoreType, "structural_query_evidence");
   assert.equal(top.circuit.confidence, null);
   // `class C extends Base` with an ambiguous Base keeps a name-literal edge —
   // callers on the real nodes must surface it as unattributed, not drop it.

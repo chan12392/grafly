@@ -23,8 +23,6 @@ import { resolveSymbol, walkAdjacency, walkFromSeeds } from "./traverse.js";
 export { walkAdjacency };
 import { judgeSymbols, cwdContextTokens } from "../circuit/judge.js";
 import { appendCircuitRecord, jidFor, recordFollowup } from "../circuit/feedback.js";
-import { collectJudgment } from '../mc-runtime/feedback.js';
-import { escalateAmbiguous, escalationLines } from "../circuit/escalate.js";
 const ARROW = { in: "←", out: "→" };
 const DEFAULT_DEPTH = 1;
 function symbolsInFile(graph, fileNode) {
@@ -309,10 +307,6 @@ export function runCallersCommand(query, dir, opts) {
     // ambiguity — recorded at build time (graph.ambiguousCalls) so the
     // undercount is visible instead of silent. Incoming direction only.
     const { ambiguous, nameRefs } = unresolvedCallers(graph, matches, adj, direction);
-    // Opt-in second opinion: dropped call sites go to morecoffee's live
-    // code_relation channel (GRAFLY_MC_HOME) — the circuit ranks from the
-    // graph, MC re-reads the source. Null unless configured; never fatal.
-    const escalation = escalateAmbiguous(root, query, matches, ambiguous);
     const saved = callersSavings(graph, results);
     // Judgment log: what the circuit saw and decided, as JSONL next to the
     // graph it judged — the raw material for retraining weights and for
@@ -328,12 +322,9 @@ export function runCallersCommand(query, dir, opts) {
             cwd: [...cwdTokens].join("/") || null,
             scores: circuit.scores,
             features: circuitFeatures,
-            shown: shown.map((n) => n.id),
-            ...(escalation ? { escalation: { resolved: escalation.resolved.length,
-                sites: escalation.sites, errors: escalation.errors.length,
-                elapsed_ms: escalation.elapsed_ms } } : {}) }) : null;
+            shown: shown.map((n) => n.id) }) : null;
     if (opts.json) {
-        // mc.channel.v1-style limitations: machine-readable "what this
+        // Retrieval limitations: machine-readable "what this
         // answer cannot claim" list, alongside the human-visible notes.
         const limitations = [];
         const vendoredCount = circuitFeatures?.filter((f) => f.vendored === 1).length ?? 0;
@@ -367,8 +358,6 @@ export function runCallersCommand(query, dir, opts) {
             payload.ambiguousCalls = ambiguous;
         if (nameRefs.length)
             payload.unresolvedNameRefs = nameRefs;
-        if (escalation)
-            payload.escalation = escalation;
         if (limitations.length)
             payload.limitations = limitations;
         console.log(JSON.stringify(payload, null, 2));
@@ -409,11 +398,6 @@ export function runCallersCommand(query, dir, opts) {
         if (rest > 0)
             lines.push(`    … +${rest} more`);
     }
-    const escLines = escalationLines(escalation);
-    if (escLines) {
-        lines.push("");
-        lines.push(...escLines);
-    }
     if (nameRefs.length) {
         const preview = nameRefs.slice(0, 10);
         const rest = nameRefs.length - preview.length;
@@ -444,15 +428,11 @@ export function judgeAndRank(graph, query, matches, ctx) {
     return {
         circuit: {
             verdict: judged.verdict,
-            // mc.channel.v1 contract fields: status vocabulary, explicit
-            // reason codes, and the score semantics ("a ranking score is
-            // not a probability of correctness" — confidence stays null
-            // because these weights are uncalibrated).
             status: judged.verdict === "abstain" ? "abstained" : "ok",
             gap: judged.gap,
             reason: judged.reason,
             reasonCodes: judged.reason ? judged.reason.split("|") : [],
-            scoreType: "learned_ranking_weight",
+            scoreType: "structural_query_evidence",
             scoreUnit: "rank_score",
             confidence: null,
             top: judged.ranked[0].node.id,
@@ -516,6 +496,5 @@ export function logCircuit(logPath, record) {
         return null;
     record.jid = jidFor(record);
     if (!appendCircuitRecord(logPath, record)) return null;
-    collectJudgment(record);
     return record.jid;
 }

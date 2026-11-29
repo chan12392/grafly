@@ -35,7 +35,7 @@ export interface CircuitReport {
     gap: number;
     reason: string;
     reasonCodes: string[];
-    scoreType: "learned_ranking_weight";
+    scoreType: "structural_query_evidence";
     scoreUnit: "rank_score";
     confidence: null;
     top: string;

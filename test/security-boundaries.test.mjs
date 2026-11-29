@@ -209,9 +209,9 @@ test('tail rejects an oversized file before reading it', t => {
 });
 
 test('resident requests cannot change executable lookup or runtime selection', () => {
-    for (const key of ['PATH', 'PATHEXT', 'MC_ROOT', 'MC_PYTHON', 'GRAFLY_MC_RUNTIME_HOME', 'GRAFLY_MC_PYTHON', 'GRAFLY_NPM_PACKAGE'])
+    for (const key of ['PATH', 'PATHEXT', 'MC_ROOT', 'MC_PYTHON', 'GRAFLY_MC_RUNTIME_HOME', 'GRAFLY_MC_PYTHON', 'GRAFLY_NPM_PACKAGE', 'MC_LEARNING_HOME', 'MC_MODEL_HOME', 'MC_MODEL_DISABLED'])
         assert.equal(requestEnv.test(key), false, key);
-    for (const key of ['GRAFLY_READONLY', 'GRAFLY_API_KEY', 'GRAFLY_BASE_URL', 'MC_LEARNING_HOME', 'MC_MODEL_HOME', 'MC_MODEL_DISABLED'])
+    for (const key of ['GRAFLY_READONLY', 'GRAFLY_API_KEY', 'GRAFLY_BASE_URL'])
         assert.equal(requestEnv.test(key), true, key);
 });
 

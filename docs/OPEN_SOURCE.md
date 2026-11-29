@@ -7,9 +7,7 @@ D3 viewer is not a runtime dependency; its historical attribution is retained.
 ## Publication boundary
 
 The current source contains the local CLI, graph/search engine, optional native
-XERJ adapter, inference circuit and local Brain miner. MoreCoffee's training and
-signed-runtime distribution remain separate. Without that optional runtime,
-Grafly keeps its documented local/fallback behavior.
+XERJ adapter, structural symbol ranking and local Brain miner.
 
 Legacy Brain HTTP/storage code, server tests, Oracle deployment files, runtime
 data and operational archives are managed outside this current tree. Local rule,
@@ -45,5 +43,5 @@ registry checks remain disabled unless explicitly configured. No shared Brain
 service or Oracle account is required.
 
 CI covers Windows/Linux and Node 22/24. Local checks only establish the platforms
-actually run; macOS/ARM and live optional MoreCoffee/Codex integrations need their
+actually run; macOS/ARM and live optional Codex integrations need their
 own evidence. Dependency advisories can change after a successful audit.

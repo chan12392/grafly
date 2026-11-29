@@ -9,7 +9,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acquireProcessLock } from '../dist/util/process-lock.js';
-import { acquireLock } from '../dist/mc-runtime/runtime.js';
 import { addRules, ensureLocalBrain, pushNotes } from '../dist/brain/note.js';
 import { connectBrain, pullBrain } from '../dist/brain/connect.js';
 import { readLink, readRulesCache, writeLink, writeRulesCache } from '../dist/brain/link.js';
@@ -29,30 +28,6 @@ function start(t, mode, dir, id) {
 }
 const signal = (dir, id) => writeFileSync(join(dir, `${id}.go`), 'go');
 const ready = (dir, id) => until(() => existsSync(join(dir, `${id}.ready`)));
-
-test('simultaneous recovery preserves the winning MC owner for legacy and unique lock files', async t => {
-    for (const legacy of [true, false]) {
-        const dir = fixture(), path = join(dir, 'update.lock');
-        const source = legacy ? 'console.log(process.pid)' :
-            `import {acquireLock} from ${JSON.stringify(new URL('../dist/mc-runtime/runtime.js', import.meta.url).href)}; acquireLock(process.argv[1]); console.log(process.pid);`;
-        const exited = spawnSync(process.execPath, ['--input-type=module', '-e', source, dir], { encoding: 'utf8', windowsHide: true });
-        assert.equal(exited.status, 0, exited.stderr);
-        if (legacy) { mkdirSync(path); writeFileSync(join(path, 'owner.json'), JSON.stringify({ pid: Number(exited.stdout.trim()) })); }
-        const a = start(t, 'lock', dir, 'A'), b = start(t, 'lock', dir, 'B');
-        await Promise.all([ready(dir, 'A'), ready(dir, 'B')]);
-        signal(dir, 'A'); await until(() => a.messages.length);
-        assert.equal(a.messages[0].acquired, true, a.errors());
-        signal(dir, 'B'); await until(() => b.messages.length);
-        assert.equal(b.messages[0].acquired, false, b.errors());
-        const names = readdirSync(path);
-        assert.equal(names.length, 1);
-        assert.equal(JSON.parse(readFileSync(join(path, names[0]))).pid, a.messages[0].pid);
-        b.child.send('release'); await until(() => b.messages.length === 2);
-        assert.equal(acquireLock(dir), null);
-        a.child.send('release'); await until(() => a.messages.length === 2);
-        const release = acquireLock(dir); assert.equal(typeof release, 'function'); release();
-    }
-});
 
 test('repeated release cannot delete a successor; incomplete, live legacy and linked ownership fail closed', () => {
     const dir = fixture(), path = join(dir, 'lock');

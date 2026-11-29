@@ -3,9 +3,7 @@
 Automatic rewriting is now installed for Codex, Hermes and Devin through the
 separate `route-hook.js` adapter. Supported literal terminal commands are routed
 without model adherence; native Read/Grep, complex shell and interactive calls
-remain with the host. See [host routing and actual acceptance](MC_HOST_ROUTING.md)
-for approval-mode restrictions and installation evidence. `output-hook` itself
-continues to install guidance only.
+remain with the host.
 
 Conditional file reads use a request-bound session identity. Host adapters pass
 `<host>:<session_id>`; direct CLI users can pass `--session-id <id>` or set
@@ -37,8 +35,7 @@ contain only a repository hash, a kind and a byte count. To inspect a custom
 archive directory, set `GRAFLY_OUTPUT_DIR` when running stats. These figures
 cover the retained window and are never sent to telemetry.
 
-See [host routing](MC_HOST_ROUTING.md) for the native read boundary and prior
-multi-host acceptance evidence.
+
 
 ```powershell
 grafly run -- python -m unittest -v tests.test_example
@@ -53,80 +50,12 @@ not a shell builtin, `.ps1` or Windows `.cmd` script. Do not use this buffered
 runner for interactive/TTY commands. For shell syntax use an explicit shell;
 such commands pass through unreduced.
 
-Set `GRAFLY_RUN_GOAL` to pass a task description verbatim in the optional
-`goal` field of an MC tool-output request. MC 0.6.12 ignores this field.
-
-The `runCommand` API accepts MC's optional `required_stdout_ranges`,
-`required_stderr_ranges` (up to 64 zero-based LF-line `[start,end)` ranges per
-original stream), and `focus_terms` (up to 16 literal strings, 256 UTF-8 bytes
-each). It also forwards the actual pattern for simple `rg`/`grep -F` and `fgrep`
-calls; regex and ambiguous option forms do not invent literal hints. The consumer
-checks required/focused original lines before applying a reduction. Unsupported
-MC, omitted required lines or rewritten coordinates fall back to the complete
-raw streams. Archives and `grafly output --find`/range retrieval remain available.
-Direct bounded `grafly read` requests already return the requested original ranges.
-
-Recognized kinds and their bounded results:
-
-- `test` — `python -m unittest`, `python -m pytest`, `pytest`, `node --test`,
-  and direct `npm test` / `pnpm test` executables where available. Passing
-  unittest/Node TAP/pytest detail lines are removed; warnings, skips and totals
-  remain verbatim.
-- `read` — `cat`, `head`, `tail`, and `git show REV:PATH`. Keeps the first 200
-  stdout lines verbatim and, with MC tool-output 0.3, the last 40; stderr stays raw.
-- `search` — `rg`, `grep`, `egrep`, `fgrep`, `findstr`, `find`, `ls`, `where`,
-  `which`, `tree`, `git grep`, `git ls-files`, and listing-only `git diff`/`show`
-  forms (`--name-only`, `--name-status`, `--numstat`, `--shortstat`, `--stat`,
-  `--raw`, `--dirstat`, `--summary`, `--compact-summary`). A stream that is
-  entirely `path:line:text` hits is deduplicated losslessly first — each file's
-  path prints once as a group header with its `line:text` hits beneath (the
-  same layout ripgrep uses on a terminal), bounded at 200 emitted lines;
-  anything else keeps the first 200 stdout lines verbatim. stderr stays raw.
-  Exit 1 is a no-match result only for
-  `rg`/`grep`/`egrep`/`fgrep`/`findstr` and `git grep`, with empty stderr.
-  Other commands such as `find`/`ls` keep nonzero output entirely raw.
-- `git` — `git status`, `git log`, `git diff`, `git show`. Diffs keep the first
-  400 lines plus every later file's `diff --git` line and its critical status
-  lines (rename/copy/mode/binary/unmerged), including rows crossing the prefix
-  boundary and standalone `* Unmerged path` rows; `index`/`---`/`+++` bookkeeping is
-  capped at 100 omitted files. Status keeps sections, conflicts, unmerged and
-  rename entries while plain entries are capped at 100. Full `git log` keeps 30
-  entries plus every later commit id; oneline keeps 100 rows. Stderr stays raw.
-  `git diff` exit 1 with no diagnostics means differences, including listing
-  forms; it is never labeled "no matches".
-- `build` — `npm`, `pnpm`, `yarn` with `install`/`i`/`ci`/`add`/`remove`/
-  `update`/`upgrade`. Drops only recognized `npm verbose|verb|info|http|timing|
-  sill|silly` lines and superseded pnpm `Progress: resolved` rows. Warnings,
-  errors, notices and summaries remain verbatim. On Windows these package
-  managers are `.cmd` shims, not spawnable executables — the runner declines
-  (exit 127) and the command should be run directly, passing through raw.
-
-Command names and MC's recognized formats must both match; unknown output,
-failures, interrupted commands, binary data, side-effecting commands
-(`git commit`, `git merge`) and shell-wrapped invocations pass through raw.
-Output below 4 KiB bypasses MC; above 4 MiB it streams raw rather than growing
-the buffer or truncating evidence. Combined streams above 8 MiB exceed the MC
-transport and also pass through raw.
-
-MC stays the sole rules engine. The runner passes `exit_one_is_result` only for
-the command-specific exit-1 cases above; MC defaults this exception to false.
-Configure `MC_ROOT` to a trusted MoreCoffee
-checkout or install MoreCoffee in `MC_PYTHON` (default `python`). The sibling
-MoreCoffee checkout is discovered automatically. Isolated Python startup avoids
-importing code from the executed command's working directory. Missing MC,
-timeout, invalid output/ranges or failed archive writes cause raw passthrough;
-the original command is never retried. A missing executable returns 127.
-For rewritten text, Grafly verifies the declared byte count and checks each
-row against the original stream in order. Grouped search hits must match the
-original path, line number and text together. An unverifiable rewrite returns
-both raw streams and records `unverified_output_text`.
+The CLI returns the command's output and preserves its exit code. Recognized direct file reads can use bounded or conditional reads. The programmatic runner can accept an explicit reducer; it validates proposed ranges against the raw streams.
 
 Raw data is stored under `~/.grafly/tool-output/<uuid>/` (override with
 `GRAFLY_OUTPUT_DIR`): `stdout.bin`, `stderr.bin`, `manifest.json`. The manifest
 records exit code, completion, byte counts and SHA-256. Compression is committed
 only after raw streams and manifest are saved. Archives share a 20 MiB retention budget.
-The manifest also records `mc_attempted`, `mc_reason_codes` when available, and
-a specific `reason` for raw fallback; see [log reasons](MC_FEEDBACK.md).
 Within-stream bytes/order are retained; no combined stdout/stderr chronology is
 claimed. These local archives can contain the same sensitive content as the
 original command output.
@@ -138,11 +67,7 @@ writer is protected even when the total exceeds 20 MiB; silence alone does not
 mean a running command has stopped. Completion marks the writer finished.
 After a crash, a writer whose process no longer exists becomes eligible.
 
-Cleanup runs before and after commands. The enrolled `mc-runtime watch` worker
-also sweeps once per minute independently of its network connection, so idle
-sessions and disconnected Oracle updates do not block cleanup. Without that
-worker, the next command or `grafly output-prune` performs cleanup. The background
-worker must restart once after a Grafly code upgrade to load this behavior.
+Cleanup runs before and after commands and through `grafly output-prune`.
 
 ```powershell
 grafly output-prune --dry-run  # size, protected bytes and proposed removals
@@ -267,7 +192,3 @@ delivery, not autonomous adherence by a real model or the already-open Orca UI.
 
 The old `session-live`, `session-compact`, `session-expand` and MC session host
 are removed. Existing rollouts, manifests and archive files remain untouched.
-# Signed MC runtime updates
-
-Enrolled clients use Oracle's verified stable MC output runtime. See
-[MC runtime](MC_RUNTIME.md) for enrollment, the watcher, security and offline behavior.

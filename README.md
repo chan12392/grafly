@@ -238,31 +238,9 @@ Unknown files and linked directories are preserved. Disconnect preserves derived
 Whole bodies are indexed,
 while source excerpts and result counts remain bounded independently.
 
-## Judgment circuit
+## Symbol ranking
 
-`dist/circuit/judge.js` ranks ambiguous same-name symbols using typed features
-and a linear score. A `confident` verdict means only that the top-two score gap
-cleared the configured threshold; it is not a measured probability of correctness.
-
-The bundled weights are seed weights. Replace them only with an artifact calibrated
-for Grafly's same-name-disambiguation task.
-
-- `GRAFLY_WEIGHTS=/path/to/weights.json`
-- `GRAFLY_ABSTAIN=<positive number>`
-- `GRAFLY_CIRCUIT_LOG=0` disables local judgment logging.
-
-`callers` prints a judgment ID; `--json` also exposes exact candidate IDs.
-Record a checked answer with `grafly feedback <jid> <candidate-id|abstain>
---evidence "what was verified"`. Reviews remain local. With MC local learning
-explicitly enabled, they also enter the verified runtime's feedback inbox;
-model activation requires its development and fresh audit gates to pass.
-See [explicit reviews and log reasons](docs/MC_FEEDBACK.md).
-
-To enable MC source-evidence analysis, run `grafly mc-analyzer configure --home
-<trusted-mc-installation> --python <absolute-executable>`. `grafly callers` then
-hands ambiguous dropped call sites to MC's `code_relation` channel; `grafly
-mc-analyzer judge` queries it directly. See [installed analyzer and host routing](docs/MC_HOST_ROUTING.md)
-for scope, configuration, verification and distribution limits.
+Grafly orders same-name symbols using the query, source path and working directory. Tied query evidence keeps the candidates visible. The JSON result reports its score type and the candidate IDs. Local judgment logging can be disabled with `GRAFLY_CIRCUIT_LOG=0`; explicit `grafly feedback` reviews stay in the local circuit log.
 
 ## Local brain
 
@@ -305,14 +283,6 @@ the local digest for an agent to review and use with `brain note --file`.
 Supply an optional reason with `--why <text>` or a `why` field in the JSON file.
 Repeating a rule for the same symbol and source updates its wording, reason or
 fingerprint. Answers show current rules first and label stale rules.
-
-## Morecoffee boundary
-
-Training, evaluation and threshold calibration are implemented in Morecoffee.
-Grafly consumes verified channels and approved model artifacts, and can export
-local observations and explicit reviews to the managed MC runtime's learner.
-See [managed runtime and local learning](docs/MC_RUNTIME.md) for opt-in controls
-and activation gates.
 
 ## Telemetry
 
@@ -371,7 +341,6 @@ It also lists the maintained offline analysis tools and retired development scri
 ## Command output
 
 `grafly run -- python -m unittest -v tests.test_example` runs once, keeps raw
-stdout/stderr, and applies MoreCoffee's deterministic `tool_output` channel
-before returning recognized passing test output. `grafly output <id>` retrieves
+stdout/stderr and returns the command output. `grafly output <id>` retrieves
 verified originals. `grafly output-hook` adds Codex/Orca routing guidance while
 retaining normal tool permissions. [Setup and limits](docs/TOOL_OUTPUT.md).

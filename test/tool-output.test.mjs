@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
-import { runCommand, readOutput, applyRanges, isTestCommand, classifyCommand, exitOneMeaning, judge, lines } from "../dist/tool-output/runner.js";
+import { runCommand, readOutput, applyRanges, isTestCommand, classifyCommand, exitOneMeaning, lines } from "../dist/tool-output/runner.js";
 import { searchOutput, writeOutput, readPath } from "../dist/tool-output/output.js";
 import { installOutputHook } from "../dist/tool-output/install.js";
 import { outputContext } from "../dist/tool-output/hook.js";
@@ -15,17 +15,7 @@ for (const key of Object.keys(process.env))
     if (key === "GRAFLY_TOOL_OUTPUT" || key === "GRAFLY_RUN_GOAL" || key === "GRAFLY_NO_TOOL_ROUTE" || key.startsWith("GRAFLY_MC")) delete process.env[key];
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-const python = process.env.MC_PYTHON || "python";
-/** Probe whether the reachable MC implements a general kind; older/absent MC
- *  yields the documented raw fallback, so kind-dependent tests skip. */
-const mcSupports = (kind, env = process.env) => {
-    try {
-        // Channel accepted the kind (status ok) — verdict itself may be
-        // passthrough for probe text with nothing to remove.
-        return judge({ stdout: "probe\n".repeat(500), stderr: "", kind, exit_code: 0, complete: true }, env)
-            .status === "ok";
-    } catch { return false; }
-};
+const python = "python";
 function fixture() {
     const dir = mkdtempSync(join(tmpdir(), "grafly-output-")), archiveDir = join(dir, "archive");
     const collected = { stdout: [], stderr: [] };
@@ -75,13 +65,7 @@ test("runner executes once, reduces real unittest output, and retrieves exact ra
     assert.ok(Buffer.byteLength(found) < 500);
     writeFileSync(join(result.archive, "stderr.bin"), "tampered");
     assert.throws(() => readOutput(result.id, { archiveDir: f.options.archiveDir, stream: "stderr" }), /integrity/);
-    // Where a live MC exists, the real channel still produces the reduction.
-    if (mcSupports("test")) {
-        const live = fixture(); live.options.cwd = f.dir;
-        const real = await runCommand(python, args, live.options);
-        assert.equal(real.exit_code, 0); assert.equal(real.verdict, "reduced");
-        assert.ok(!live.text("stderr").includes("test_detail_159"));
-    }
+
 });
 
 test("rewritten-text streams deliver deduped output; manifest keeps only a size marker", async (t) => {
@@ -162,7 +146,8 @@ test("missing MC leaves complete output intact with no repeated command", async 
     const f = fixture(); const args = suite(f.dir);
     f.options.env = { ...process.env, MC_PYTHON: join(f.dir, "missing-python") };
     const result = await runCommand(python, args, f.options);
-    assert.equal(result.exit_code, 0); assert.equal(result.reason, "mc_unavailable");
+    assert.equal(result.exit_code, 0); assert.equal(result.reason, "not_reduced");
+    assert.equal(result.mc_attempted, false);
     assert.match(f.text("stderr"), /test_detail_159/);
     assert.equal((f.text("stderr").match(/Ran 160 tests/g) ?? []).length, 1);
 });
@@ -529,100 +514,6 @@ test("public CLI preserves exit code and removed session commands are unavailabl
     }
 });
 
-test("git status/diff/log reduce bounded while keeping conflict, rename and identity data", async (t) => {
-    if (spawnSync("git", ["--version"], { encoding: "utf8" }).status !== 0) return t.skip("git unavailable");
-    if (!mcSupports("read")) return t.skip("MC without general kinds (documented raw fallback)");
-    const f = fixture(), repo = join(f.dir, "repo");
-    const git = args => { const r = spawnSync("git", args, { cwd: repo, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r; };
-    mkdirSync(repo);
-    git(["init", "-b", "main"]); git(["config", "user.email", "t@t"]); git(["config", "user.name", "t"]);
-    git(["config", "commit.gpgsign", "false"]);
-    for (let i = 0; i < 400; i++) writeFileSync(join(repo, `f${String(i).padStart(3, "0")}.py`), `v${i}\n`);
-    writeFileSync(join(repo, "conflict.txt"), "base\n"); writeFileSync(join(repo, "old.txt"), "x\n");
-    git(["add", "-A"]); git(["commit", "-m", "base"]);
-    for (let i = 0; i < 40; i++) git(["commit", "--allow-empty", "-m", `change ${i}`]);
-    git(["checkout", "-b", "side"]); writeFileSync(join(repo, "conflict.txt"), "side\n");
-    git(["commit", "-am", "side"]); git(["checkout", "main"]);
-    writeFileSync(join(repo, "conflict.txt"), "main\n"); git(["commit", "-am", "main"]);
-    spawnSync("git", ["merge", "side"], { cwd: repo, encoding: "utf8" }); // conflicts
-    git(["mv", "old.txt", "new.txt"]);
-    for (let i = 0; i < 400; i++) writeFileSync(join(repo, `f${String(i).padStart(3, "0")}.py`), `v${i} edited\n`);
-
-    const status = await runCommand("git", ["status", "--porcelain"], { ...f.options, cwd: repo });
-    assert.equal(status.exit_code, 0); assert.equal(status.verdict, "reduced"); assert.equal(status.kind, "git");
-    const shown = f.text("stdout");
-    assert.match(shown, /UU conflict\.txt/); assert.match(shown, /R +old\.txt -> new\.txt/);
-    assert.ok(!shown.includes("f399.py")); assert.match(f.text("stderr"), /kind=git.*exit=0.*id=/);
-    const recovered = searchOutput(status.id, { archiveDir: f.options.archiveDir, find: "f399.py", context: 0 });
-    assert.match(recovered, /stdout:\d+: M f399\.py/);
-
-    const f2 = fixture();
-    const diff = await runCommand("git", ["diff"], { ...f2.options, cwd: repo });
-    assert.equal(diff.verdict, "reduced");
-    const dshown = f2.text("stdout");
-    assert.match(dshown, /diff --git a\/f000\.py/); assert.match(dshown, /diff --git a\/f399\.py/);
-    assert.ok(!dshown.includes("v399 edited")); // late hunks omitted, file identity kept
-    const back = readOutput(diff.id, { archiveDir: f2.options.archiveDir }).toString();
-    assert.match(back, /v399 edited/); // verbatim original remains retrievable
-
-    const f3 = fixture();
-    const log = await runCommand("git", ["log"], { ...f3.options, cwd: repo });
-    assert.equal(log.verdict, "reduced");
-    assert.match(f3.text("stdout"), /change 39/); assert.match(f3.text("stdout"), /commit [0-9a-f]{40}/);
-    assert.ok(!f3.text("stdout").includes("    base\n")); // older messages collapse to ids
-}, { timeout: 120000 });
-
-test("rg reduction bounds results, no-match exit 1 is explicit, missing MC stays raw", async (t) => {
-    if (spawnSync("rg", ["--version"], { encoding: "utf8" }).status !== 0) return t.skip("rg unavailable");
-    const f = fixture(), data = join(f.dir, "data"); // keep archives out of the searched tree
-    mkdirSync(data);
-    for (let i = 0; i < 300; i++) writeFileSync(join(data, `s${i}.txt`), `needle-${i}\n`);
-    if (!mcSupports("read")) {
-        const rawOnly = await runCommand("rg", ["needle-", "data"], { ...f.options, cwd: f.dir });
-        assert.equal(rawOnly.verdict, "passthrough"); // documented fallback on older MC
-        return t.skip("MC without general kinds");
-    }
-    const result = await runCommand("rg", ["needle-", "data"], { ...f.options, cwd: f.dir });
-    assert.equal(result.exit_code, 0); assert.equal(result.verdict, "reduced");
-    assert.match(f.text("stderr"), /kind=search.*200\/300 lines/);
-    assert.equal((f.text("stdout").match(/needle-/g) ?? []).length, 200);
-    assert.match(searchOutput(result.id, { archiveDir: f.options.archiveDir, find: "needle-299", context: 0 }), /s299\.txt.*needle-299/);
-    const f2 = fixture();
-    const none = await runCommand("rg", ["absent-pattern-xyz", "data"], { ...f2.options, cwd: f.dir });
-    assert.equal(none.exit_code, 1);
-    assert.match(f2.text("stderr"), /no matches; exit=1/);
-    const f3 = fixture(); f3.options.env = { ...process.env, MC_PYTHON: join(f3.dir, "missing-python") };
-    const raw = await runCommand("rg", ["needle-", "data"], { ...f3.options, cwd: f.dir });
-    assert.equal(raw.verdict, "passthrough"); assert.equal(raw.reason, "mc_unavailable");
-    assert.match(f3.text("stdout"), /s299\.txt/);
-});
-
-test("npm install-family drops only recognized noise; summaries stay", async (t) => {
-    // npm/pnpm/yarn are .cmd shims on Windows — the runner requires a real
-    // executable, so the command fails 127 and passes through raw there.
-    if (spawnSync("npm", ["--version"], { encoding: "utf8" }).status !== 0) {
-        const f = fixture();
-        const shim = await runCommand("npm", ["install"], f.options);
-        assert.equal(shim.exit_code, 127); assert.equal(shim.verdict, "passthrough");
-        assert.match(f.text("stderr"), /grafly run:/);
-        return t.skip("npm is not a directly spawnable executable on this host");
-    }
-    if (!mcSupports("build")) return t.skip("MC without general kinds (documented raw fallback)");
-    const f = fixture(), pkg = join(f.dir, "pkg");
-    for (let i = 0; i < 30; i++) { const dep = join(pkg, `dep${i}`); mkdirSync(dep, { recursive: true });
-        writeFileSync(join(dep, "package.json"), JSON.stringify({ name: `dep${i}`, version: "1.0.0" })); }
-    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "t", version: "1.0.0",
-        dependencies: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`dep${i}`, `file:./dep${i}`])) }));
-    const result = await runCommand("npm", ["install", "--loglevel", "silly", "--no-audit", "--no-fund"], { ...f.options, cwd: pkg });
-    assert.equal(result.exit_code, 0); assert.equal(result.kind, "build");
-    if (result.verdict !== "reduced") return; // under the size floor stays raw
-    assert.match(f.text("stderr"), /kind=build.*id=/);
-    const shown = f.text("stdout") + f.text("stderr");
-    assert.ok(!/npm silly|npm verbose/.test(shown)); // recognized noise removed
-    assert.match(shown, /added|up to date/); // summary stays verbatim
-    assert.match(readOutput(result.id, { archiveDir: f.options.archiveDir }).toString(), /npm silly/);
-}, { timeout: 120000 });
-
 test("unrecognized commands and shell wrappers deliver raw output only", async () => {
     const f = fixture();
     const result = await runCommand(process.execPath, ["-e",
@@ -684,40 +575,9 @@ test("public and lightweight CLIs share the read entrypoint", () => {
     }
 });
 
-test("real Git diff retains boundary rename rows and standalone unmerged paths", async (t) => {
-    if (!mcSupports("git")) return t.skip("MC without general kinds");
-    const f = fixture(), repo = join(f.dir, "repo"); mkdirSync(repo);
-    const git = (args, input) => {
-        const r = spawnSync("git", ["-c", "core.autocrlf=false", ...args], { cwd: repo, encoding: "utf8", input });
-        assert.equal(r.status, 0, r.stderr); return r.stdout;
-    };
-    git(["init", "-b", "main"]); git(["config", "user.email", "review@example.invalid"]);
-    git(["config", "user.name", "Review"]); git(["config", "commit.gpgsign", "false"]);
-    for (const name of ["a-prefix.txt", "zz-tail.txt"]) writeFileSync(join(repo, name), "");
-    writeFileSync(join(repo, "z-old.txt"), "rename payload\n");
-    git(["add", "."]); git(["commit", "-m", "fixture"]);
-    writeFileSync(join(repo, "a-prefix.txt"), Array.from({ length: 394 }, (_, i) => `prefix ${i} ${"a".repeat(40)}\n`).join(""));
-    writeFileSync(join(repo, "zz-tail.txt"), Array.from({ length: 300 }, (_, i) => `tail ${i} ${"b".repeat(40)}\n`).join(""));
-    git(["mv", "z-old.txt", "z-new.txt"]); git(["add", "."]);
-    const blob = git(["rev-parse", "HEAD:z-old.txt"]).trim();
-    git(["update-index", "--index-info"], [1, 2, 3].map(stage => `100644 ${blob} ${stage}\tzzz-conflict.txt\n`).join(""));
-    const raw = git(["diff", "--cached"]);
-    assert.equal(raw.split("\n").indexOf("diff --git a/z-old.txt b/z-new.txt"), 399);
-    const result = await runCommand("git", ["diff", "--cached", "--exit-code"], { ...f.options, cwd: repo });
-    assert.equal(result.exit_code, 1); assert.equal(result.verdict, "reduced");
-    for (const line of ["rename from z-old.txt", "rename to z-new.txt", "* Unmerged path zzz-conflict.txt"])
-        assert.ok(f.text("stdout").includes(line), line);
-    assert.equal(readOutput(result.id, { archiveDir: f.options.archiveDir }).toString(), raw);
-    const quiet = fixture();
-    const q = await runCommand("git", ["diff", "--cached", "--quiet"], { ...quiet.options, cwd: repo });
-    assert.equal(q.exit_code, 1); assert.equal(quiet.text("stdout"), "");
-    assert.equal(quiet.text("stderr"), ""); // a difference is not "no matches"
-});
-
 test("real find exit-1 failures keep all output and every diagnostic", async (t) => {
     const command = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/find.exe" : "find";
     if (spawnSync(command, ["--version"], { encoding: "utf8" }).status !== 0) return t.skip("GNU find unavailable");
-    if (!mcSupports("search")) return t.skip("MC without general kinds");
     const f = fixture(), data = join(f.dir, "data"); mkdirSync(data);
     for (let i = 0; i < 300; i++) writeFileSync(join(data, `f${i}.txt`), "x\n");
     const result = await runCommand(command, ["data", ...Array.from({ length: 240 }, (_, i) => `missing-evidence-path-${i}`)], f.options);

@@ -11,9 +11,9 @@ test('package entrypoint loads the full CLI and preserves adjacent command regis
     });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
-    for (const command of ['build', 'ask', 'grep', 'callers', 'blast', 'mc-runtime', 'feedback', 'run', 'read', 'output'])
+    for (const command of ['build', 'ask', 'grep', 'callers', 'blast', 'feedback', 'run', 'read', 'output'])
         assert.match(result.stdout, new RegExp(`^\\s+${command}(?:\\s|\\[|\\()`, 'm'));
-    assert.doesNotMatch(result.stdout, /^\s+viz(?:\s|\[|\()/m);
+    assert.doesNotMatch(result.stdout, /^\s+(?:mc-runtime|mc-analyzer|viz)(?:\s|\[|\()/m);
 });
 
 test('retired HTML export flags fail during argument parsing', () => {

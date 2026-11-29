@@ -1,12 +1,9 @@
-/** Own the process and raw evidence. MC only proposes retained line ranges. */
+/** Own the process and raw evidence. Optional externally supplied ranges are verified against the raw streams. */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { constants } from "node:os";
-import { fileURLToPath } from "node:url";
-import { pinRuntime, validatePinned } from "../mc-runtime/runtime.js";
-import { observeComparison, outputItems } from "../mc-runtime/comparison.js";
 import { archiveRoot, startArchive, finishArchive, pruneArchives } from "./retention.js";
 import { commandProject, recordRetrieval } from "./metrics.js";
 
@@ -51,7 +48,7 @@ function gitKind(args) {
     return kind;
 }
 
-/** Exact supported invocation forms → MC kind; anything else stays raw. */
+/** Exact supported invocation forms → output kind; anything else stays raw. */
 export function classifyCommand(command, args = []) {
     const name = commandName(command);
     if (/^python(?:3(?:\.\d+)?)?$/.test(name)) {
@@ -86,24 +83,6 @@ export function exitOneMeaning(command, args = []) {
 }
 
 export const isTestCommand = (command, args) => classifyCommand(command, args) === "test";
-
-export function judge(payload, env, pinned = pinRuntime(env)) {
-    validatePinned(pinned);
-    const sibling = fileURLToPath(new URL("../../../morecoffee", import.meta.url));
-    const root = pinned?.root ?? (env.MC_ROOT ? resolve(env.MC_ROOT) : existsSync(join(sibling, "morecoffee", "channels", "tool_output_stdio.py")) ? sibling : "");
-    const code = "import runpy,sys; root=sys.argv[1]; sys.path.insert(0,root) if root else None; runpy.run_module('morecoffee.channels.tool_output_stdio',run_name='__main__')";
-    const result = spawnSync(env.MC_PYTHON || pinned?.python || "python", ["-I", "-S", "-B", "-X", "utf8", "-c", code, root], {
-        input: JSON.stringify(payload), encoding: "utf8", env, windowsHide: true, timeout: 5000, maxBuffer: LIMIT * 2,
-        // Isolated Python never imports code from the command's working directory.
-        cwd: dirname(fileURLToPath(import.meta.url)),
-    });
-    if (result.error || result.status !== 0) throw new Error("mc_unavailable");
-    const parsed = JSON.parse(result.stdout);
-    // Older MC rejects unknown kinds as "unsupported"; that is the documented
-    // raw fallback, not an error to retry.
-    if (parsed.status !== "ok" || parsed.channel_id !== "tool_output") throw new Error("mc_abstained");
-    return parsed;
-}
 
 function verifyRewrittenLines(source, rewritten) {
     const output = lines(rewritten);
@@ -188,18 +167,6 @@ function outputHints(command, args, options) {
 
 export async function runCommand(command, args = [], options = {}) {
     const env = options.env ?? process.env;
-    const pinned = pinRuntime(env); // An in-flight command retains its starting version.
-    const tool = { name: command, arguments: { argv: args }, scope: resolve(options.cwd ?? process.cwd()),
-        effects: ['execute'], purpose: 'The caller requested this command; no independent scope judgment is available.' };
-    // Optional metadata must fit the MC contract without truncating the caller's actual command.
-    const typed = typeof command === 'string' && command.trim() && Buffer.byteLength(command) <= 256
-        && Buffer.byteLength(tool.scope) <= 4096 && args.length <= 64
-        && args.every(arg => typeof arg === 'string' && Buffer.byteLength(arg) <= 8192)
-        && Buffer.byteLength(JSON.stringify(tool)) <= 16384;
-    await observeComparison({ task: 'tool_call_suitability', items: [{ id: 'proposed-call',
-        text: JSON.stringify({ command, args, purpose: 'The caller requested this command; no independent scope judgment is available.' }),
-        protected: false, constraint_status: 'unknown', ...(typed ? { tool } : {}) }] },
-        { cwd: options.cwd, sessionId: options.sessionId, env });
     // Shell wrappers stay raw. Serve only simple, directly invoked file reads.
     // Preservation hints require validation against the original command streams.
     if (env.GRAFLY_TOOL_OUTPUT !== "0" && options.required_stdout_ranges === undefined
@@ -300,7 +267,6 @@ export async function runCommand(command, args = [], options = {}) {
         exit_code: exitCode, signal: completion.signal, complete: !spawnError && !timedOut && !interrupted && completion.code !== null,
         started_at: new Date(started).toISOString(), finished_at: new Date().toISOString(),
         elapsed_ms: Date.now() - started, streams: {}, verdict: "passthrough", reason: live ? "streamed" : "not_reduced" };
-    if (pinned?.metadata) manifest.mc_runtime = { version: pinned.metadata.version, sequence: pinned.metadata.sequence, sha256: pinned.metadata.sha256 };
     for (const name of ["stdout", "stderr"]) if (archived) manifest.streams[name] = { bytes: sizes[name], sha256: hashes[name].digest("hex") };
     const kind = classifyCommand(command, args);
     if (kind) manifest.kind = kind;
@@ -312,8 +278,8 @@ export async function runCommand(command, args = [], options = {}) {
         : size < MINIMUM ? "output_too_small" : "not_reduced";
     let reduced = null;
     // Only known command semantics with no diagnostics allow an exit-1 result.
-    // Unsupported kinds and shell wrappers never reach MC.
-    if (!live && archived && manifest.complete && size >= MINIMUM && kind
+    // Unsupported kinds and shell wrappers stay raw.
+    if (options.judge && !live && archived && manifest.complete && size >= MINIMUM && kind
         && (exitCode === 0 || exitMeaning)) {
         try {
             const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -322,9 +288,9 @@ export async function runCommand(command, args = [], options = {}) {
             if (input.stdout.includes("\0") || input.stderr.includes("\0")) throw new Error("binary_output");
             manifest.mc_attempted = true;
             const hints = outputHints(command, args, options);
-            const result = (options.judge ?? judge)({ ...input, kind, exit_code: exitCode, complete: true,
+            const result = options.judge({ ...input, kind, exit_code: exitCode, complete: true,
                 exit_one_is_result: Boolean(exitMeaning), ...hints,
-                ...(env.GRAFLY_RUN_GOAL !== undefined ? { goal: env.GRAFLY_RUN_GOAL } : {}) }, env, pinned);
+                ...(env.GRAFLY_RUN_GOAL !== undefined ? { goal: env.GRAFLY_RUN_GOAL } : {}) }, env);
             const decision = result.decision;
             manifest.mc_reason_codes = result.reason_codes ?? [];
             manifest.reason = result.reason_codes?.[0] ?? "mc_passthrough";
@@ -350,19 +316,6 @@ export async function runCommand(command, args = [], options = {}) {
                 }
             }
         } catch (error) { manifest.reason = error.message; }
-    }
-    if (archived && manifest.complete && !live && size <= 60000) {
-        try {
-            const decoder = new TextDecoder('utf-8', { fatal: true });
-            const input = ['stdout', 'stderr'].map(name => decoder.decode(Buffer.concat(buffers[name])));
-            if (!input.some(text => text.includes('\0'))) {
-                const items = outputItems(...input, exitCode !== 0);
-                // Search/diff exit 1 can be a result: retain existing guards without claiming failure.
-                if (exitMeaning) for (const item of items) delete item.role;
-                if (items.length) await observeComparison({ task: 'input_block_retention', items },
-                    { cwd: options.cwd, sessionId: options.sessionId, env });
-            }
-        } catch { /* Keep the original output on any observation failure. */ }
     }
     if (archived) {
         if (reduced) manifest.retrieval_project = commandProject(manifest.cwd);

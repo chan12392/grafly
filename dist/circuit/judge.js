@@ -1,65 +1,5 @@
-/**
- * grafly judgment circuit — the morecoffee channel recipe ported to JS:
- * typed features + linear score + an abstain dial over the score gap.
- *
- * Task: disambiguate same-name symbol matches from resolveSymbol().
- * When `grafly callers run` finds 8 different `run` symbols, the circuit
- * scores each candidate and says either "confident: this one" or
- * "abstain: genuinely ambiguous" — the third answer graft never had.
- *
- * Weights are SEED weights: magnitudes follow the measured feature
- * importances from the morecoffee relation_pair channel (same_file ~1.9,
- * structural-rank ~1.6, typed-path ~1.8), re-mapped onto graft's node
- * fields. A locally evaluated feedback model may replace them on the next
- * invocation. Scores remain uncalibrated; model metadata carries its hash.
- * Pure JS, no network or external inference.
- */
-import { readFileSync } from "node:fs";
 import { relative, sep } from "node:path";
 import { stripOrdinals } from "../graph/traverse.js";
-import { rankFeatures, DEFAULT_WEIGHTS, FEATURE_KEYS as MC_FEATURE_KEYS, ARTIFACT, MODEL_SHA256 } from "./mc-channel.js";
-export { SYMBOL_CHANNEL } from './mc-channel.js';
-
-/** Feature keys the circuit produces — the converter (scripts/npz-to-weights.mjs)
- * validates a retrained artifact against this list: a weight for a name not
- * here is dead, a name here missing from the artifact scores 0. */
-export const FEATURE_KEYS = MC_FEATURE_KEYS;
-
-/** Weights are an ARTIFACT, not code: the pinned MC channel artifact
- * (circuit/mc/symbol_disambiguation.json, or the signed runtime's copy) carries
- * the feature weights + abstain gap. GRAFLY_WEIGHTS points at an alternate
- * JSON artifact; an absent/unparseable override falls back to the channel. */
-function loadWeights() {
-    const path = process.env.GRAFLY_WEIGHTS;
-    if (!path) return { W: DEFAULT_WEIGHTS, abstain: ARTIFACT.abstain_gap };
-    try {
-        const d = JSON.parse(readFileSync(path, "utf8"));
-        if (!d?.weights || typeof d.weights !== "object")
-            throw new Error("missing weights");
-        const W = {};
-        for (const key of FEATURE_KEYS) {
-            const value = Number(d.weights[key] ?? 0);
-            if (!Number.isFinite(value))
-                throw new Error(`non-finite weight: ${key}`);
-            W[key] = value;
-        }
-        const abstain = Number(d.abstain_gap);
-        if (!Number.isFinite(abstain) || abstain <= 0)
-            throw new Error("abstain_gap must be positive");
-        return { W, abstain };
-    }
-    catch { /* absent/invalid artifact → seeds */ }
-    return {
-        W: DEFAULT_WEIGHTS,
-        abstain: ARTIFACT.abstain_gap,
-    };
-}
-const _lw = loadWeights();
-const W = _lw.W;
-
-/** Score-gap dial: top-two gap below this ⇒ abstain. GRAFLY_ABSTAIN tunes it. */
-const _envGap = Number(process.env.GRAFLY_ABSTAIN ?? _lw.abstain);
-export const ABSTAIN_GAP = Number.isFinite(_envGap) && _envGap > 0 ? _envGap : _lw.abstain;
 
 const KIND_WORDS = {
     method: ["method", "methods"],
@@ -175,18 +115,19 @@ export function cwdContextTokens(root, cwd) {
     return new Set(tokens(rel));
 }
 
-/**
- * Judge same-name matches. Returns {verdict, gap, ranked} where ranked is
- * matches scored and sorted desc; verdict is "confident" when a single
- * match exists or the top-two gap clears ABSTAIN_GAP, else "abstain".
- * ctx.cwdTokens (optional) supplies the cwd-affinity feature.
- */
+/** Prefer explicit query evidence. Graph popularity cannot resolve a tie. */
 export function judgeSymbols(graph, query, matches, ctx) {
-    const deg = degreeMap(graph);
-    const candidates = matches.map(node => ({ id: node.id, node,
-        features: matchFeatures(graph, query, node, deg, ctx?.cwdTokens) }));
-    const result = rankFeatures(candidates, { ...(process.env.GRAFLY_WEIGHTS ? { weights: W } : {}), abstainGap: ABSTAIN_GAP });
-    // Retain Grafly's in-process Infinity convention; channel JSON uses null.
-    return { ...result, model_sha256: process.env.GRAFLY_WEIGHTS ? null : (Object.hasOwn(result, 'model_sha256') ? result.model_sha256 : MODEL_SHA256), gap: result.gap ?? Number.POSITIVE_INFINITY,
-        ranked: result.ranked.map(({ id, ...candidate }) => candidate) };
+    const degrees = degreeMap(graph);
+    const ranked = matches.map(node => {
+        const features = matchFeatures(graph, query, node, degrees, ctx?.cwdTokens);
+        const evidence = features.qualified_tail + features.exact_name + features.path_overlap + features.cwd_affinity
+            + (1 - features.vendored) + (1 - features.test_path);
+        return { node, features, score: evidence + features.degree, evidence };
+    }).sort((a, b) => b.score - a.score || b.features.degree - a.features.degree ||
+        a.node.id.localeCompare(b.node.id));
+    const gap = ranked.length > 1 ? ranked[0].score - ranked[1].score : null;
+    const [first, ...peers] = ranked;
+    const confident = !!first && peers.every(peer => first.evidence > peer.evidence);
+    return { ranked, gap, verdict: confident ? "confident" : "abstain",
+        reason: confident ? "query_evidence" : "equivalent_query_evidence", model_sha256: null };
 }

@@ -86,19 +86,6 @@ const engineFrom = async (overrides) => {
     const { Grafly } = await import("./engine.js");
     return new Grafly({ ...cliConfig(), ...overrides });
 };
-program.command('mc-analyzer [action]')
-    .description('Configure or invoke the local MoreCoffee source-evidence analyzer')
-    .option('--home <path>', 'trusted MoreCoffee installation')
-    .option('--python <path>', 'absolute Python executable')
-    .option('--root <path>', 'source repository to analyze')
-    .option('--file <path>', 'query file relative to source root')
-    .option('--candidate <path#symbol>', 'candidate definition (repeatable)', (value, previous) => [...previous, value], [])
-    .action(async (action = 'status', opts) => {
-        const { analyzerAction } = await import('./circuit/analyzer-cli.js');
-        const result = analyzerAction(action, opts);
-        console.log(JSON.stringify(result, null, 2));
-        if (result.status === 'error' || result.out?.status === 'error') process.exitCode = 1;
-    });
 program.command('migrate-index [dir]')
     .description('Move a verified legacy index to .grafly, preserving settings and an original backup')
     .option('--dry-run', 'show the migration without writing')
@@ -200,8 +187,6 @@ function writesUnderReadOnly(action) {
         return name !== "status";
     if (name === "telemetry")
         return ["enable", "disable"].includes(action.args[0]);
-    if (name === "mc-analyzer")
-        return action.args[0] === "configure";
     if (name === "deepidx" && opts.status)
         return false;
     if (["hooks", "output-prune", "init", "migrate"].includes(name) && opts.dryRun)
@@ -795,14 +780,6 @@ program
     process.stdout.write(formatRepoMap(map));
 });
 program
-    .command("mc-runtime")
-    .description("Inspect, sync or watch the signed Oracle MC runtime (requires trusted local enrollment)")
-    .argument("[action]", "status, sync or watch", "status")
-    .action(async (action) => {
-        const { runtimeCLI } = await import("./mc-runtime/cli.js");
-        await runtimeCLI(action);
-    });
-program
     .command("feedback")
     .description("Record a verified correct candidate (or abstain) for a logged judgment; never inferred from navigation")
     .argument("<jid>", "judgment ID printed by callers")
@@ -818,7 +795,7 @@ program
     });
 program
     .command("run")
-    .description("Run a command once; retain raw output and reduce recognized passing test details with MC")
+    .description("Run a command once; retain raw output for verified retrieval")
     .argument("<command>")
     .argument("[args...]")
     .option("--session-id <id>", "request-bound identity for conditional reads")
