@@ -6,7 +6,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { shouldRetrievePrompt, codeTermsOf, hitAnchoredToTerms } from '../dist/claude/prompt-gate.js';
+import { shouldRetrievePrompt, codeTermsOf, hitAnchoredToTerms, proseRetrievalConfident } from '../dist/claude/prompt-gate.js';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shim = join(repo, 'scripts', 'grafly-devin-hook.cjs');
@@ -122,6 +122,36 @@ test('repository hook retrieves short code queries and retains pointer deduplica
   const session = JSON.parse(readFileSync(join(f.root, '.grafly/.cache/session/gate-test.json'), 'utf8'));
   assert.equal(session.lastQuery, 'loadGraph');
   assert.deepEqual(session.injectedPointers, ['src/graph.js:L1-L3']);
+});
+
+test('prose prompts inject only confident retrievals; code prompts keep the shared gate', (t) => {
+  const f = fixture(t);
+  // Scores measured for "복잡도 20은 뭐야?": the lone token "20" covers the whole query, no symbol name matched.
+  writeFileSync(join(f.root, 'fake-cli.cjs'), `
+    require('node:fs').appendFileSync(process.env.GRAFLY_TEST_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');
+    console.log(JSON.stringify({mode: 'lexical', coverage: 1, coverageStrong: 0, hits: [
+      {title: 'log_check · function', pointer: 'src/dreaming.py:L72-L80'},
+      {title: 'train · function', pointer: 'src/route_train.py:L276-L297'}
+    ]}));
+  `);
+  for (const [i, prompt] of ['복잡도 20은 뭐야?', 'what is complexity 20?', 'please review the docs wording'].entries())
+    assert.equal(f.run(prompt, { session: `prose-${i}` }), '', prompt);
+  // Prose naming a hit's file ("route train" → route_train.py) is confident.
+  assert.match(JSON.parse(f.run('route train 고쳐줘', { session: 'anchored' })).hookSpecificOutput.additionalContext, /route_train\.py/);
+  // A prompt with code terms keeps the existing behavior: this strong-0 / coverage-1 match injects.
+  assert.match(JSON.parse(f.run('log_check 설명해줘', { session: 'code' })).hookSpecificOutput.additionalContext, /dreaming\.py/);
+});
+
+test('prose confidence needs a symbol-strength match or a named file', () => {
+  const hits = [{ title: 'log_check · function', pointer: 'src/dreaming.py:L72-L80' },
+    { title: 'review · function', pointer: 'src/mc_comparison.py:L446-L469' }];
+  assert.equal(proseRetrievalConfident('복잡도 20은 뭐야?', { coverage: 1, coverageStrong: 0, hits }), false);
+  assert.equal(proseRetrievalConfident('please review the docs wording', { coverage: 0.16, coverageStrong: 0.16, hits }), false);
+  assert.equal(proseRetrievalConfident('why is the build so slow today?', { coverage: 0.35, coverageStrong: 0.24, hits }), false);
+  assert.equal(proseRetrievalConfident('what does the nightly improvement do', { coverage: 1, coverageStrong: 0.52, hits }), true);
+  assert.equal(proseRetrievalConfident('dreaming 파이프라인 설명해줘', { coverage: 1, coverageStrong: 0, hits }), true);
+  assert.equal(proseRetrievalConfident('mc comparison 정리', { coverage: 1, coverageStrong: 0, hits }), true);
+  assert.equal(proseRetrievalConfident('dreaming', { hits: [] }), false);
 });
 
 test('a no-change request adds the read-only hint; other prompts do not', (t) => {

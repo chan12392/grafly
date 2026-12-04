@@ -81,6 +81,35 @@ export function hitAnchoredToTerms(hit, terms) {
     return false;
 }
 
+/** Prose prompts (no code terms) inject only above this match strength. Measured
+ * 2026-12-04 on two indexed repos: off-topic prose ("why is the build so slow
+ * today?", "please review the docs wording", "복잡도 20은 뭐야?") topped out at
+ * coverageStrong 0.24, while prose naming a real symbol started at 0.32. The
+ * shared STRONG_FLOOR (0.1) stays the gate for prompts that carry code terms. */
+export const PROSE_STRONG_FLOOR = 0.3;
+
+/** Whether a retrieval for a prompt WITHOUT code terms is confident enough to
+ * inject: the prompt's words hit a real symbol name hard enough
+ * (coverageStrong ≥ {@link PROSE_STRONG_FLOOR}), or a hit's file is literally
+ * named by one to three adjacent prompt words ("dreaming" → dreaming.py,
+ * "route train" → route_train.py). Broad coverage alone never qualifies: a
+ * prompt whose only Latin token is "20" covers 100% of itself. */
+export function proseRetrievalConfident(value, ask) {
+    const hits = ask?.hits ?? [];
+    if (!hits.length) return false;
+    if ((ask.coverageStrong ?? 0) >= PROSE_STRONG_FLOOR) return true;
+    const words = String(value ?? '').split(/[^A-Za-z\d_$-]+/).filter(Boolean);
+    const terms = new Set();
+    for (let i = 0; i < words.length; i++)
+        for (let n = 1; n <= 3 && i + n <= words.length; n++) {
+            const term = words.slice(i, i + n).join('');
+            if (/[A-Za-z]/.test(term) && term.length >= 3) terms.add(term);
+        }
+    // File anchors only: a prose word equal to a symbol name ("review") is as
+    // likely an English verb as a reference to one of several same-named functions.
+    return hits.some((h) => hitAnchoredToTerms({ pointer: String(h.pointer ?? '').split(',')[0].trim() }, terms));
+}
+
 // A turn that is nothing but host notifications carries no user query; the
 // paths and file names their bodies quote must not trigger retrieval.
 const NOTIFICATION_ONLY = /^(?:\s*<task-notification>(?:(?!<\/?task-notification>)[\s\S])*<\/task-notification>)+\s*$/;

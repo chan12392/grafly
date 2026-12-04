@@ -60,7 +60,10 @@ export declare function weakMatchNudge(s: SessionState, strong: number): string 
  *
  * Gate 2 — **novelty**. Hits whose pointer was already injected this session are
  * dropped; if none remain, the pack is skipped.
+ *
+ * `trusted` skips gate 1 when the caller has already judged the match confident
+ * on stricter evidence (a prose prompt that names a hit's file).
  */
-export declare function relevantRetrieval(ask: AskJson, s: SessionState, cap?: number, projectDir?: string): string | null;
+export declare function relevantRetrieval(ask: AskJson, s: SessionState, cap?: number, projectDir?: string, trusted?: boolean): string | null;
 export declare function formatOrientation(staleNote?: string): string;
 export declare function renderSubagent(agentName: string, session: SessionState | null): string;

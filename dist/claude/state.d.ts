@@ -12,8 +12,8 @@ export interface SessionState {
      * a hit whose pointer was shown once is never re-injected). Optional so
      * session files written before this field still parse. */
     injectedPointers?: string[];
-    /** Digests of blast radii shown in this context, with the time each was shown. */
-    blastShown?: Record<string, number>;
+    /** Files whose blast radius this session was shown, with a fingerprint of their dependents at the time. */
+    blastShown?: Record<string, string>;
     /** Weak-match nudges spent this session, capped so the line stays signal.
      * Optional for the same backwards-compatibility reason as above. */
     nudges?: number;

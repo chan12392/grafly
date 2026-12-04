@@ -1,3 +1,4 @@
+import type { GraphV1 } from '../graph/types.js';
 export declare function underGraft(dir: string, file: string): boolean;
 /**
  * How long the prompt hook may let `graft ask` run — derived from the budget that is
@@ -22,9 +23,14 @@ export declare function postEditCheckTimeout(dir: string): number;
  * Returns null when neither shape yields a path, so the hook stays a clean no-op.
  */
 export declare function editedFilePath(input: any, dir: string): string | null;
-/** False while an identical blast radius shown to this session is still in its context window. */
-export declare function blastIsNew(dir: string, sessionId: string | undefined, text: string, now?: number): boolean;
-/** The session key of one model context; a subagent gets its own key under its parent's session. */
+/** False when this session was already shown the file's blast radius with the same dependents. */
+export declare function blastIsNew(dir: string, sessionId: string | undefined, file: string, dependents: string): boolean;
+/** The blast-radius memory key for an edited file: its graph path and an order-free fingerprint of its dependents. */
+export declare function blastKey(w: GraphV1, file: string): {
+    file: string;
+    dependents: string;
+};
+/** The session key of one model session; a subagent shares its parent's key. */
 export declare function contextKey(input: any): string | undefined;
 /** Clears the session's shown blast radii and retrieval pointers after the host compacts or clears the conversation. */
 export declare function forgetShown(dir: string, sessionId: string | undefined): void;

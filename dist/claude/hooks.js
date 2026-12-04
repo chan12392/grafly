@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { join, basename, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { readWiring } from './stats.js';
-import { formatBlastRadius, relevantRetrieval, formatOrientation } from './format.js';
+import { formatBlastRadius, incomingEdges, relevantRetrieval, formatOrientation } from './format.js';
 import { indexFreshness, staleBanner } from '../context/check.js';
 import { patchStats, readStats, acquireLock, readSession, writeSession, resolveContextDir } from './state.js';
 import { graftCliPath, claudeScriptPath } from './paths.js';
@@ -16,7 +16,7 @@ import { scopeOf, scopesOfGraph } from '../graph/scopes.js';
 import { hasGraflyIndex } from '../graph/root.js';
 import { classifyToolUse, parseSavings, recordToolUse } from './session-metrics.js';
 import { definitionFileSymbol } from '../ask/exact-symbol.js';
-import { shouldRetrievePrompt } from './prompt-gate.js';
+import { hasCodeTerms, proseRetrievalConfident, shouldRetrievePrompt } from './prompt-gate.js';
 import { readStdinText } from '../util/stdin.js';
 function readStdin() {
     const seam = process.env.GRAFLY_TEST_STDIN ?? process.env.GRAFT_TEST_STDIN;
@@ -195,34 +195,41 @@ export function editedFilePath(input, dir) {
     }
     return null;
 }
-/** A blast radius the model was shown a moment ago is still in its context:
- * repeating it on every edit of the same file only grows the turn. Remembered
- * per session by digest, so a changed radius shows again. Forgotten when the
- * host compacts or clears the conversation, and after BLAST_REPEAT_MS for hosts
- * that send no such signal. */
-const BLAST_REPEAT_MS = 15 * 60_000;
-const BLAST_SHOWN_CAP = 32;
-export function blastIsNew(dir, sessionId, text, now = Date.now()) {
+/** A file's blast radius is shown at most once per session: repeating it on
+ * every edit only grows the turn. Remembered per file with a fingerprint of the
+ * file's dependents, so it shows again only when who depends on the file
+ * changes. Forgotten when the host compacts or clears the conversation.
+ *
+ * The earlier dedupe keyed on a digest of the rendered text, per subagent, for
+ * 15 minutes. Measured on a long session, nearly every repeat came from those
+ * keys: each subagent started with an empty memory, any re-rendered line
+ * (a graph refresh, the 8-line cap) made a new digest, and the window expired. */
+const BLAST_SHOWN_CAP = 128;
+export function blastIsNew(dir, sessionId, file, dependents) {
     if (!sessionId)
         return true;
     const s = readSession(dir, sessionId);
-    const digest = createHash('sha256').update(text).digest('hex').slice(0, 16);
-    const shown = Object.entries(s.blastShown ?? {}).filter(([, at]) => now - at < BLAST_REPEAT_MS);
-    if (shown.some(([d]) => d === digest))
+    if (s.blastShown?.[file] === dependents)
         return false;
-    s.blastShown = Object.fromEntries([...shown, [digest, now]].slice(-BLAST_SHOWN_CAP));
+    // Entries written by the digest/timestamp scheme carry numbers; drop them.
+    const shown = Object.entries(s.blastShown ?? {}).filter(([f, d]) => f !== file && typeof d === 'string');
+    s.blastShown = Object.fromEntries([...shown, [file, dependents]].slice(-BLAST_SHOWN_CAP));
     writeSession(dir, sessionId, s);
     return true;
 }
-/** One model context: a Codex thread or Claude session, and a subagent inside it
- * apart from its parent, whose tool calls arrive under the parent's session ID. */
+/** The blast-radius memory key for one edited file: its graph path (so the same
+ * file edited through a worktree checkout is one key) and a fingerprint of its
+ * dependents, order-free. */
+export function blastKey(w, file) {
+    const fp = file.replace(/\\/g, '/');
+    const node = (w.nodes ?? []).find((n) => n.kind === 'file' && n.path && (fp === n.path || fp.endsWith(`/${n.path}`)));
+    const deps = [...new Set(incomingEdges(w, file).map((e) => `${e.relation}<${e.source}`))].sort().join('\n');
+    return { file: node?.path ?? fp, dependents: createHash('sha256').update(deps).digest('hex').slice(0, 16) };
+}
+/** One model session: a Claude session or Codex thread. A subagent's tool calls
+ * arrive under its parent's session ID and share its blast-radius memory. */
 export function contextKey(input) {
-    const session = input?.session_id || input?.thread_id || process.env.CODEX_THREAD_ID;
-    if (!session)
-        return undefined;
-    const agent = typeof input?.agent_id === 'string' && input.agent_id
-        ? createHash('sha256').update(input.agent_id).digest('hex').slice(0, 16) : '';
-    return agent ? `${session}--${agent}` : session;
+    return input?.session_id || input?.thread_id || process.env.CODEX_THREAD_ID || undefined;
 }
 export function forgetShown(dir, sessionId) {
     if (!sessionId)
@@ -241,8 +248,11 @@ async function handlePostEdit(input, dir) {
     const w = readWiring(dir);
     if (w) {
         const br = formatBlastRadius(w, file);
-        if (br && blastIsNew(dir, contextKey(input), br))
-            emit('PostToolUse', br);
+        if (br) {
+            const key = blastKey(w, file);
+            if (blastIsNew(dir, contextKey(input), key.file, key.dependents))
+                emit('PostToolUse', br);
+        }
     }
 }
 /**
@@ -528,7 +538,12 @@ export async function main(event) {
         const agent = input?.agent?.name;
         if (agent)
             s.perAgentQuery[agent] = prompt;
-        const txt = [hint, relevantRetrieval(ask, s, 3, dir)].filter(Boolean).join('\n');
+        // A prompt with code terms keeps the shared strength gate (and its nudge).
+        // Prose injects only on confident evidence, otherwise nothing at all.
+        const codeish = hasCodeTerms(prompt);
+        const pack = codeish || proseRetrievalConfident(prompt, ask)
+            ? relevantRetrieval(ask, s, 3, dir, !codeish) : null;
+        const txt = [hint, pack].filter(Boolean).join('\n');
         if (txt)
             emit('UserPromptSubmit', txt);
         if (!readOnly)

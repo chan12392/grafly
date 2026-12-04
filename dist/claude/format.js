@@ -183,14 +183,17 @@ function sourceDeclaration(root, hit, name) {
  *
  * Gate 2 — **novelty**. Hits whose pointer was already injected this session are
  * dropped; if none remain, the pack is skipped.
+ *
+ * `trusted` skips gate 1 when the caller has already judged the match confident
+ * on stricter evidence (a prose prompt that names a hit's file).
  */
-export function relevantRetrieval(ask, s, cap = 3, projectDir) {
+export function relevantRetrieval(ask, s, cap = 3, projectDir, trusted = false) {
     if (!(ask.hits ?? []).length)
         return null;
     const lexical = typeof ask.coverage === 'number' || typeof ask.coverageStrong === 'number';
     // A named definition is stronger evidence than its share of a long prose
     // query. Keep novelty filtering below: exact names never force reinjection.
-    if (lexical && !ask.hits.some((hit) => hit.exactSymbol)) {
+    if (lexical && !trusted && !ask.hits.some((hit) => hit.exactSymbol)) {
         const strong = ask.coverageStrong ?? 0;
         const broad = ask.coverage ?? 0;
         if (strong < STRONG_FLOOR && broad < HIGH_FLOOR)

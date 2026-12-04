@@ -5,37 +5,54 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { blastIsNew, contextKey, forgetShown } from '../dist/claude/hooks.js';
+import { blastIsNew, blastKey, contextKey, forgetShown } from '../dist/claude/hooks.js';
 import { readSession, writeSession } from '../dist/claude/state.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fixture = () => mkdtempSync(join(tmpdir(), 'grafly-blast-'));
 
-test('an unchanged blast radius is shown once per session until the context is compacted or it ages out', () => {
+test('a file\'s blast radius is shown once per session until its dependents change or the context is compacted', () => {
     const root = fixture();
-    const minute = 60_000;
-    assert.equal(blastIsNew(root, 's1', 'radius A', 0), true);
-    assert.equal(blastIsNew(root, 's1', 'radius A', minute), false);
-    assert.equal(blastIsNew(root, 's1', 'radius B', minute), true, 'a changed radius shows');
-    assert.equal(blastIsNew(root, 's2', 'radius A', minute), true, 'another session has its own context');
-    assert.equal(blastIsNew(root, undefined, 'radius A', minute), true, 'no session to remember in');
-    assert.equal(blastIsNew(root, undefined, 'radius A', minute), true);
+    assert.equal(blastIsNew(root, 's1', 'src/a.js', 'deps1'), true);
+    assert.equal(blastIsNew(root, 's1', 'src/a.js', 'deps1'), false);
+    assert.equal(blastIsNew(root, 's1', 'src/b.js', 'deps1'), true, 'another file shows');
+    assert.equal(blastIsNew(root, 's1', 'src/a.js', 'deps2'), true, 'changed dependents show again');
+    assert.equal(blastIsNew(root, 's1', 'src/a.js', 'deps2'), false);
+    assert.equal(blastIsNew(root, 's2', 'src/a.js', 'deps2'), true, 'another session has its own context');
+    assert.equal(blastIsNew(root, undefined, 'src/a.js', 'deps2'), true, 'no session to remember in');
+    assert.equal(blastIsNew(root, undefined, 'src/a.js', 'deps2'), true);
     forgetShown(root, 's1');
-    assert.equal(blastIsNew(root, 's1', 'radius A', 2 * minute), true, 'compaction removed the earlier copy');
-    assert.equal(blastIsNew(root, 's1', 'radius A', 16 * minute), false);
-    assert.equal(blastIsNew(root, 's1', 'radius A', 18 * minute), true, 'aged out');
+    assert.equal(blastIsNew(root, 's1', 'src/a.js', 'deps2'), true, 'compaction removed the earlier copy');
+    assert.equal(blastIsNew(root, 's1', 'src/a.js', 'deps2'), false);
 });
 
-test('a subagent remembers its blast radii apart from its parent session', () => {
+test('entries from the old digest scheme do not keep a radius out', () => {
+    const root = fixture();
+    writeSession(root, 's1', { ...readSession(root, 's1'), blastShown: { f3efd5550b2354ed: 1796325715334 } });
+    assert.equal(blastIsNew(root, 's1', 'src/a.js', 'deps1'), true);
+    assert.deepEqual(readSession(root, 's1').blastShown, { 'src/a.js': 'deps1' });
+});
+
+test('subagents share their parent session\'s blast-radius memory', () => {
     assert.equal(contextKey({ session_id: 's1' }), 's1');
-    assert.match(contextKey({ session_id: 's1', agent_id: 'a/7' }), /^s1--[0-9a-f]{16}$/);
-    assert.notEqual(contextKey({ session_id: 's1', agent_id: 'a/7' }), contextKey({ session_id: 's1', agent_id: 'a7' }));
+    assert.equal(contextKey({ session_id: 's1', agent_id: 'a/7' }), 's1');
     assert.equal(contextKey({ thread_id: 't1' }), 't1');
     const root = fixture();
-    assert.equal(blastIsNew(root, contextKey({ session_id: 's1' }), 'radius A', 0), true);
-    assert.equal(blastIsNew(root, contextKey({ session_id: 's1', agent_id: 'x' }), 'radius A', 0), true);
-    assert.equal(blastIsNew(root, contextKey({ session_id: 's1', agent_id: 'y' }), 'radius A', 0), true);
-    assert.equal(blastIsNew(root, contextKey({ session_id: 's1', agent_id: 'x' }), 'radius A', 1), false);
+    assert.equal(blastIsNew(root, contextKey({ session_id: 's1' }), 'src/a.js', 'd'), true);
+    assert.equal(blastIsNew(root, contextKey({ session_id: 's1', agent_id: 'x' }), 'src/a.js', 'd'), false);
+});
+
+test('the blast key ignores edge order and the checkout path, and follows dependent changes', () => {
+    const nodes = [
+        { id: 'f:a', kind: 'file', path: 'src/a.js' }, { id: 'fn:total', kind: 'function', path: 'src/a.js' },
+        { id: 'fn:mean', kind: 'function', path: 'src/b.js' }, { id: 'fn:sum', kind: 'function', path: 'src/c.js' },
+    ];
+    const e1 = { source: 'fn:mean', target: 'fn:total', relation: 'calls' };
+    const e2 = { source: 'fn:sum', target: 'fn:total', relation: 'calls' };
+    const k = blastKey({ nodes, edges: [e1, e2] }, 'C:\\repo\\src\\a.js');
+    assert.equal(k.file, 'src/a.js');
+    assert.deepEqual(blastKey({ nodes, edges: [e2, e1, e1] }, '/wt/feature/src/a.js'), k);
+    assert.notEqual(blastKey({ nodes, edges: [e1] }, '/repo/src/a.js').dependents, k.dependents);
 });
 
 test('compaction also lets earlier retrieval pointers be injected again', () => {
@@ -55,10 +72,15 @@ test('the post-edit hook repeats a blast radius only for a new session', () => {
     assert.equal(spawnSync('git', ['init', '-q'], { cwd: root, windowsHide: true }).status, 0);
     assert.equal(node([join(repo, 'dist/cli.js'), 'build', '.']).status, 0);
     const hooks = pathToFileURL(join(repo, 'dist/claude/hooks.js')).href;
-    const edit = (session_id) => node(['--input-type=module', '-e', `const m = await import(${JSON.stringify(hooks)}); await m.main('post-edit');`],
-        { GRAFLY_TEST_STDIN: JSON.stringify({ cwd: root, session_id, tool_input: { file_path: join(root, 'src/a.js') } }) }).stdout;
+    const edit = (session_id, extra = {}) => node(['--input-type=module', '-e', `const m = await import(${JSON.stringify(hooks)}); await m.main('post-edit');`],
+        { GRAFLY_TEST_STDIN: JSON.stringify({ cwd: root, session_id, ...extra, tool_input: { file_path: join(root, 'src/a.js') } }) }).stdout;
     const first = edit('one');
     assert.match(JSON.parse(first).hookSpecificOutput.additionalContext, /blast radius for a\.js[\s\S]*mean/);
     assert.equal(edit('one'), '');
+    assert.equal(edit('one', { agent_id: 'sub' }), '', 'a subagent of the session does not repeat it');
     assert.equal(edit('two'), first);
+    writeFileSync(join(root, 'src/c.js'), "import { total } from './a.js';\nexport function sum(xs) {\n    return total(xs);\n}\n");
+    assert.equal(node([join(repo, 'dist/cli.js'), 'build', '.']).status, 0);
+    assert.match(JSON.parse(edit('one')).hookSpecificOutput.additionalContext, /sum \(c\.js\)/, 'a new dependent shows it again');
+    assert.equal(edit('one'), '');
 });
