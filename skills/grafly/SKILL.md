@@ -1,6 +1,7 @@
 ---
 name: grafly
-description: Local code context graph for this repository. Use when you need to
+description: >
+  Local code context graph for this repository. Use when you need to
   understand how something works, find where code lives, trace who calls a symbol,
   or see what a change breaks. Answers come from the grafly CLI as ranked file:line
   pointers, so read them before grepping or opening whole source files.
