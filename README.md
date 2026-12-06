@@ -128,6 +128,10 @@ grafly skill (`skills/grafly/SKILL.md`) and logo. Install the grafly CLI (Quick 
 install the plugin from the marketplace, or test it locally by copying `.cursor-plugin/`,
 `skills/` and `assets/` into `~/.cursor/plugins/local/grafly/` and reloading the window.
 
+`plugins/grafly/` holds the same skill packaged for the Claude plugin directory
+(`.claude-plugin/plugin.json`) and for OpenAI Codex (`plugin.json`). To add only the skill
+to any agent that reads Agent Skills: `npx skills add chan12392/grafly`.
+
 ## Privacy
 
 - Build, ask, grep and callers run on your machine.

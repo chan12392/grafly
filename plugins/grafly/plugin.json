@@ -1,0 +1,42 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "grafly",
+  "version": "0.1.0",
+  "description": "Local code context graph for agents: ranked file:line answers for where code lives, who calls it, and what a change breaks. No server, account or API key.",
+  "author": {
+    "name": "merlection",
+    "url": "https://github.com/chan12392"
+  },
+  "homepage": "https://github.com/chan12392/grafly",
+  "repository": "https://github.com/chan12392/grafly",
+  "license": "MIT",
+  "keywords": [
+    "code-search",
+    "call-graph",
+    "context",
+    "code-navigation",
+    "refactoring"
+  ],
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "Grafly",
+        "shortDescription": "Local code context graph",
+        "longDescription": "Grafly gives the agent a local graph of your repository. It answers where code lives, who calls a symbol and what a change breaks with ranked file:line pointers instead of whole files. Requires the local grafly CLI; nothing leaves your machine.",
+        "developerName": "merlection",
+        "category": "Coding",
+        "capabilities": [],
+        "websiteURL": "https://github.com/chan12392/grafly",
+        "supportURL": "https://github.com/chan12392/grafly/issues",
+        "composerIcon": "./assets/logo.png",
+        "logo": "./assets/logo.png",
+        "defaultPrompt": [
+          "Where is configuration loaded in this repo?",
+          "Who calls this function?"
+        ],
+        "brandColor": "#C6F94F"
+      }
+    }
+  }
+}
