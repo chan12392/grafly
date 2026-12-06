@@ -1,0 +1,20 @@
+{
+  "name": "grafly",
+  "version": "0.1.0",
+  "description": "Local code context graph for agents: ranked file:line answers for where code lives, who calls it, and what a change breaks. No server, account or API key.",
+  "author": {
+    "name": "merlection"
+  },
+  "homepage": "https://github.com/chan12392/grafly",
+  "repository": "https://github.com/chan12392/grafly",
+  "license": "MIT",
+  "keywords": [
+    "code-search",
+    "call-graph",
+    "context",
+    "code-navigation",
+    "refactoring",
+    "tokens"
+  ],
+  "logo": "assets/logo.svg"
+}
