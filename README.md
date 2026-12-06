@@ -120,6 +120,14 @@ grafly uninstall         # remove the integration
 Existing hooks from other tools are preserved. Hermes automatic retrieval is described
 in [docs/HERMES_HOOK.md](docs/HERMES_HOOK.md).
 
+
+### Grok Build / Cursor plugin
+
+This repository is also a Grok Build (Cursor) plugin: `.cursor-plugin/plugin.json` ships the
+grafly skill (`skills/grafly/SKILL.md`) and logo. Install the grafly CLI (Quick start), then
+install the plugin from the marketplace, or test it locally by copying `.cursor-plugin/`,
+`skills/` and `assets/` into `~/.cursor/plugins/local/grafly/` and reloading the window.
+
 ## Privacy
 
 - Build, ask, grep and callers run on your machine.
