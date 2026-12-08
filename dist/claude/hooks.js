@@ -9,15 +9,15 @@ import { indexFreshness, staleBanner } from '../context/check.js';
 import { patchStats, readStats, acquireLock, readSession, writeSession, resolveContextDir } from './state.js';
 import { graftCliPath, claudeScriptPath } from './paths.js';
 import { runUpkeep } from '../upkeep-run.js';
-import { runningVersion } from '../upkeep.js';
 import { flushClosedSessions, summarizeSession } from '../telemetry/sessions.js';
-import { hasSavingsTally, lastAssistantTurn, lastTurnBilling } from './tally.js';
+import { hasSavingsTally, stopTurn } from './tally.js';
 import { scopeOf, scopesOfGraph } from '../graph/scopes.js';
 import { hasGraflyIndex } from '../graph/root.js';
 import { classifyToolUse, parseSavings, recordToolUse } from './session-metrics.js';
 import { definitionFileSymbol } from '../ask/exact-symbol.js';
 import { hasCodeTerms, proseRetrievalConfident, shouldRetrievePrompt } from './prompt-gate.js';
 import { readStdinText } from '../util/stdin.js';
+import startup from './startup.cjs';
 function readStdin() {
     const seam = process.env.GRAFLY_TEST_STDIN ?? process.env.GRAFT_TEST_STDIN;
     const raw = seam !== undefined ? seam : safeReadFd0();
@@ -367,18 +367,19 @@ function cursorSessionId(input) {
  * turn already billed (a duplicate Stop, or a Stop racing the transcript write)
  * is skipped on its uuid.
  */
-function sampleTurnCost(input, dir) {
+function recordStopMetrics(input, dir) {
     try {
         const id = input?.session_id || 'default';
-        const billing = lastTurnBilling(input?.transcript_path);
-        if (!billing)
-            return;
         const s = readSession(dir, id);
-        if (billing.uuid === s.lastBillingUuid)
-            return;
-        s.inputCostMicros = (s.inputCostMicros ?? 0) + billing.costMicros;
-        s.inputTokensBilled = (s.inputTokensBilled ?? 0) + billing.tokens;
-        s.lastBillingUuid = billing.uuid;
+        const { billing, turn } = stopTurn(input?.transcript_path, s.turnUsedGraft);
+        const newBilling = billing && billing.uuid !== s.lastBillingUuid;
+        if (!newBilling && !s.turnUsedGraft) return;
+        if (newBilling) {
+            s.inputCostMicros = (s.inputCostMicros ?? 0) + billing.costMicros;
+            s.inputTokensBilled = (s.inputTokensBilled ?? 0) + billing.tokens;
+            s.lastBillingUuid = billing.uuid;
+        }
+        if (s.turnUsedGraft) countTallyTurn(s, turn);
         writeSession(dir, id, s);
     }
     catch {
@@ -394,34 +395,15 @@ function sampleTurnCost(input, dir) {
  * is on disk — is counted in NEITHER total: the ratio these two numbers form
  * has to mean "of the turns we could check", not "of the turns we tried to".
  */
-function countTallyTurn(input, dir) {
-    try {
-        const id = input?.session_id || 'default';
-        const s = readSession(dir, id);
-        if (!s.turnUsedGraft)
-            return;
-        const turn = lastAssistantTurn(input?.transcript_path);
-        // Same reply as last time we looked: no new prose has landed, so this Stop
-        // is a duplicate or a race with the transcript write. Drop the turn rather
-        // than judge it on a stale message.
-        if (!turn || turn.uuid === s.lastTallyUuid) {
-            writeSession(dir, id, { ...s, turnUsedGraft: false });
-            return;
-        }
-        s.graftTurns = (s.graftTurns ?? 0) + 1;
-        if (hasSavingsTally(turn.text))
-            s.reportedTurns = (s.reportedTurns ?? 0) + 1;
-        s.turnUsedGraft = false;
-        s.lastTallyUuid = turn.uuid;
-        writeSession(dir, id, s);
-    }
-    catch {
-        // A turn-end metric is never worth failing the graph sync over.
-    }
+function countTallyTurn(s, turn) {
+    s.turnUsedGraft = false;
+    if (!turn || turn.uuid === s.lastTallyUuid) return;
+    s.graftTurns = (s.graftTurns ?? 0) + 1;
+    if (hasSavingsTally(turn.text)) s.reportedTurns = (s.reportedTurns ?? 0) + 1;
+    s.lastTallyUuid = turn.uuid;
 }
 function handleStop(input, dir) {
-    sampleTurnCost(input, dir);
-    countTallyTurn(input, dir);
+    recordStopMetrics(input, dir);
     // sync-run.js ships next to this module inside the package, so it resolves in
     // any repo that installs graft (not just graft's own). Defensive existsSync:
     // if the package is somehow incomplete, skip rather than wedge on syncing:true.
@@ -440,20 +422,22 @@ function handleStop(input, dir) {
 // Prompts that forbid changes ("파일은 수정하지 마세요", "read-only", "don't modify").
 const NO_CHANGE_REQUEST = /수정\s*(?:하지|없이|금지)|변경\s*(?:하지|없이|금지)|읽기\s*전용|\bread[- ]only\b|\bdo(?:n't| not) (?:modify|change|edit|write)\b/i;
 const READ_ONLY_HINT = '[grafly] no-change request: add --read-only to grafly commands (or set GRAFLY_READONLY=1); otherwise ask writes its .grafly answer cache.';
-export async function main(event) {
+export async function main(event, { autoDeepScheduled = false } = {}) {
     const input = readStdin();
     const dir = projectDir(input);
     if (event === 'session-start') {
         if (input.source === 'compact' || input.source === 'clear')
             for (const key of new Set([contextKey(input), input.session_id || 'default']))
                 forgetShown(dir, key);
-        const { scheduleAutoDeep } = await import('../hosts/auto-deep.js');
-        scheduleAutoDeep(dir, { agent: 'claude', sessionId: input.session_id || input.thread_id || process.env.CODEX_THREAD_ID, force: true });
+        if (!autoDeepScheduled) {
+            const { scheduleAutoDeep } = await import('../hosts/auto-deep.js');
+            scheduleAutoDeep(dir, { agent: 'claude', sessionId: input.session_id || input.thread_id || process.env.CODEX_THREAD_ID, force: true });
+        }
         // Before anything is emitted: refresh this repo's wiring if it was written by
         // an older graft, and pick up any cached "newer version on npm" answer.
         // background:false — a hook must never touch the network; the CLI
         // fills that cache, this only reads it.
-        const upkeep = runUpkeep(dir, runningVersion(), { background: false }).lines;
+        const upkeep = runUpkeep(dir, undefined, { background: false }).lines;
         // Roll up any session that ended since we were last here. Queue-only — the
         // hook still touches no network; the CLI sends it later.
         flushClosedSessions(dir);
@@ -461,9 +445,11 @@ export async function main(event) {
         // longer ships — the orientation is one stable line (format.js), so a
         // rebuilt map can't churn the session's cache prefix. An unindexed
         // folder still gets any upkeep nudge on its own.
-        if (existsSync(join(resolveContextDir(dir), 'INDEX.md'))) {
-            const orientation = formatOrientation(staleBanner(indexFreshness(dir)) ?? undefined);
-            emit('SessionStart', upkeep.length ? `${upkeep.join('\n')}\n\n${orientation}` : orientation);
+        const contextDir = resolveContextDir(dir);
+        if (existsSync(join(contextDir, 'INDEX.md'))) {
+            const orientation = formatOrientation(staleBanner(indexFreshness(dir, { contextDir })) ?? undefined);
+            const context = upkeep.length ? `${upkeep.join('\n')}\n\n${orientation}` : orientation;
+            if (startup.claimStartup(contextDir, input, context)) emit('SessionStart', context);
         }
         else if (upkeep.length) {
             emit('SessionStart', upkeep.join('\n'));

@@ -78,6 +78,10 @@ function toSymbolRef(n) {
     const hash = n.id.indexOf("#");
     return { id: n.id, name: hash >= 0 ? n.id.slice(hash + 1) : n.name, kind: n.kind, path: n.path, span: n.span };
 }
+export function compareGrepGroups(a, b) {
+    return Number(!!b.exactDefinition) - Number(!!a.exactDefinition) ||
+        b.inDegree - a.inDegree || a.path.localeCompare(b.path);
+}
 export function grepGraph(graph, repoRoot, pattern, opts = {}) {
     if (pattern.length > 4096) throw new Error("Search pattern exceeds 4096 characters");
     const maxHits = opts.maxHits ?? DEFAULT_MAX_HITS;
@@ -91,9 +95,13 @@ export function grepGraph(graph, repoRoot, pattern, opts = {}) {
     if (inPrefix)
         assertPrefixIndexed(graph, inPrefix);
     const fileNodes = graph.nodes.filter((n) => n.kind === "file" && (inPrefix === undefined || pathUnderPrefix(n.path, inPrefix)));
-    const groups = new Map();
-    let collected = 0;
-    let truncatedHits = 0;
+    // Only an identifier literal has a corresponding declaration. General
+    // regexes keep their original encounter-order cap and coupling ranking.
+    const identifier = (opts.fixed ? /^[A-Za-z_$][\w$]*$/ : /^[A-Za-z_]\w*$/).test(pattern);
+    const wholeName = identifier ? new RegExp(`(?<![\\w$])${escapeRegExp(pattern)}(?![\\w$])`, regex.flags) : null;
+    const sameName = (name) => opts.ignoreCase ? name.toLowerCase() === pattern.toLowerCase() : name === pattern;
+    const definitions = [], ordinary = [];
+    let matched = 0;
     let truncatedFiles = 0;
     const symbolsByPath = symbolsByFile(graph);
     let base = null;
@@ -102,7 +110,10 @@ export function grepGraph(graph, repoRoot, pattern, opts = {}) {
     }
     catch { } // unreadable root: every file below counts as unreadable
     const control = new Int32Array(new SharedArrayBuffer(4));
-    const worker = opts.fixed ? null : new Worker(new URL("./grep-worker.js", import.meta.url), {
+    // A regex without metacharacters has the same bounded matching cost as
+    // --fixed. Keep the worker deadline for every actual regex expression.
+    const literal = opts.fixed || source === escapeRegExp(pattern);
+    const worker = literal ? null : new Worker(new URL("./grep-worker.js", import.meta.url), {
         execArgv: [], workerData: { source, flags: regex.flags, control }, resourceLimits: { maxOldGenerationSizeMb: 128 },
     });
     worker?.on("error", () => {}); // A failed worker is bounded by the same deadline.
@@ -132,6 +143,10 @@ export function grepGraph(graph, repoRoot, pattern, opts = {}) {
             continue;
         }
         const symbols = symbolsByPath.get(file.path) ?? [];
+        const starts = new Map();
+        if (identifier) for (const { node, start } of symbols) {
+            if (sameName(node.name.split('.').at(-1))) starts.set(start, node);
+        }
         const lines = text.split(/\r?\n/);
         let matches;
         if (worker) {
@@ -148,36 +163,39 @@ export function grepGraph(graph, repoRoot, pattern, opts = {}) {
             const raw = lines[i];
             if (!(matches ? matches[i] : regex.test(raw)))
                 continue;
-            if (collected >= maxHits) {
-                truncatedHits++;
-                continue;
-            }
-            collected++;
+            matched++;
             const lineNo = i + 1;
-            const sym = enclosingSymbol(symbols, lineNo);
-            const key = sym ? sym.id : `file:${file.path}`;
-            let group = groups.get(key);
-            if (!group) {
-                group = {
-                    symbol: sym ? toSymbolRef(sym) : null,
-                    path: file.path,
-                    inDegree: sym ? (inDegree.get(sym.id) ?? 0) : 0,
-                    hits: [],
-                };
-                groups.set(key, group);
+            const definition = starts.get(lineNo);
+            const exact = definition && wholeName.test(raw);
+            if (definitions.length + ordinary.length >= maxHits) {
+                if (!exact || !ordinary.length) continue;
+                ordinary.pop();
             }
-            const trimmed = raw.trim();
-            group.hits.push({ line: lineNo, text: trimmed.length > MAX_HIT_TEXT ? trimmed.slice(0, MAX_HIT_TEXT) : trimmed });
+            const hit = { line: lineNo, text: raw.trim().slice(0, MAX_HIT_TEXT) };
+            const sym = exact ? definition : enclosingSymbol(symbols, lineNo);
+            (exact ? definitions : ordinary).push({ sym, path: file.path, hit });
         }
     }
     } finally { void worker?.terminate(); }
-    const sortedGroups = [...groups.values()].sort((a, b) => b.inDegree - a.inDegree || a.path.localeCompare(b.path));
+    const groups = new Map();
+    for (const batch of [definitions, ordinary]) {
+        for (const { sym, path, hit } of batch) {
+            const key = sym ? sym.id : `file:${path}`;
+            if (!groups.has(key)) groups.set(key, {
+                symbol: sym ? toSymbolRef(sym) : null, path, inDegree: inDegree.get(sym?.id) ?? 0,
+                ...(batch === definitions ? { exactDefinition: true } : {}), hits: [],
+            });
+            groups.get(key).hits.push(hit);
+        }
+    }
+    const collected = definitions.length + ordinary.length;
+    const sortedGroups = [...groups.values()].sort(compareGrepGroups);
     return {
         pattern,
         filesSearched: fileNodes.length,
         totalHits: collected,
         groups: sortedGroups,
-        truncated: { files: truncatedFiles, hits: truncatedHits },
+        truncated: { files: truncatedFiles, hits: matched - collected },
         saved: savingsFor(graph, sortedGroups.map((g) => g.path)),
     };
 }

@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { ask, formatAsk, formatSkeleton } from '../dist/ask/ask.js';
-import { federateAsk } from '../dist/graph/workspace.js';
+import { federateAsk, federateGrep } from '../dist/graph/workspace.js';
 import { writeGraph } from '../dist/graph/write.js';
 import { writeAskIndex } from '../dist/ask/index-file.js';
 import { definitionFileSymbol, prependExactHits, queryIdentifiers } from '../dist/ask/exact-symbol.js';
@@ -292,6 +292,37 @@ test('file-only queries compact one indexed declaration and preserve ambiguous o
     assert.doesNotMatch(relevantRetrieval(unsafe, {}, 3, root), /Definition file:/);
     const truncated = ask(root, 'Which file defines render?', { limit: 1 });
     assert.doesNotMatch(relevantRetrieval(truncated, {}), /Definition file:/);
+});
+
+test('definition-only requests spend result slots on exact names across projects', t => {
+    const root = fixture(t);
+    mkdirSync(join(root, '.grafly'));
+    writeFileSync(join(root, '.grafly/workspace.json'), JSON.stringify({ version: 1, children: ['api', 'web'] }));
+    for (const child of ['api', 'web'])
+        build(join(root, child), [node('flush'), node('flushCache', 'src/cache.js')]);
+    const query = 'Where is the definition of flush?';
+    assert.deepEqual(ask(join(root, 'api'), query).hits.map(h => h.title), ['flush · function']);
+    for (const fileTopLock of [true, false]) {
+        const hits = federateAsk(root, undefined, query, { fileTopLock }).hits;
+        assert.deepEqual(hits.map(h => h.pointer), ['api/src/state.js:L1-L1', 'web/src/state.js:L1-L1']);
+    }
+    assert.equal(definitionFileSymbol('Where is the definition of it?'), null);
+    assert.equal(definitionFileSymbol(query + ' Explain its callers.'), null);
+    assert.ok(ask(join(root, 'api'), 'How does flushCache use flush?').hits.length > 1);
+});
+
+test('workspace grep ranks a definition above references in an earlier child', t => {
+    const root = fixture(t);
+    mkdirSync(join(root, '.grafly'));
+    writeFileSync(join(root, '.grafly/workspace.json'), JSON.stringify({ version: 1, children: ['a', 'z'] }));
+    for (const [child, name, text] of [['a', 'client', 'flush();'], ['z', 'flush', 'function flush() {}']]) {
+        const path = 'source.js';
+        build(join(root, child), [node(path, path, 1, { id: path, kind: 'file' }), node(name, path)]);
+        writeFileSync(join(root, child, path), text);
+    }
+    const { groups, totalHits } = federateGrep(root, undefined, 'flush', { fixed: true }).result;
+    assert.deepEqual(groups.map(g => g.path), ['z/source.js', 'a/source.js']);
+    assert.equal(totalHits, 2);
 });
 
 test('skeleton prints a signature that names its kind and symbol once', () => {

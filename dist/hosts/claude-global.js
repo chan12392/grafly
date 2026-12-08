@@ -38,13 +38,13 @@ export function globalHelpersDir(home) {
  * the picker can report them up front. Both are scoped 'global': they apply to
  * every project opened with Claude Code, not just this one.
  */
-export function claudeGlobalTargets(home) {
+export function claudeGlobalTargets(home, configDir = join(home, '.claude')) {
     const g = (id, path, kind, what) => ({ hostId: 'claude', id, path, scope: 'global', kind, what });
     return [
-        g('claude-global-shim', join(globalHelpersDir(home), 'grafly-hooks.cjs'), 'hook', 'hooks shim (user level)'),
-        g('claude-global-hooks', join(home, '.claude', 'settings.json'), 'hook', 'SessionStart / UserPromptSubmit / PostToolUse / Stop'),
-        g('claude-global-agent-shim', join(globalHelpersDir(home), 'grafly-devin-hook.cjs'), 'hook', 'session-start/prompt hook shim (user level)'),
-        g('claude-global-skill', join(home, '.claude', 'skills', 'grafly', 'SKILL.md'), 'skill', 'Grafly skill (user level)'),
+        g('claude-global-shim', join(configDir, 'helpers', 'grafly-hooks.cjs'), 'hook', 'hooks shim (user level)'),
+        g('claude-global-hooks', join(configDir, 'settings.json'), 'hook', 'SessionStart / UserPromptSubmit / PostToolUse / Stop'),
+        g('claude-global-agent-shim', join(configDir, 'helpers', 'grafly-devin-hook.cjs'), 'hook', 'session-start/prompt hook shim (user level)'),
+        g('claude-global-skill', join(configDir, 'skills', 'grafly', 'SKILL.md'), 'skill', 'Grafly skill (user level)'),
     ];
 }
 /** Merge graft's hook blocks into a settings file, preserving everything else. */
@@ -84,8 +84,8 @@ function upsertGlobalHooks(id, path, helpers, agentShim, apply) {
  * Best-effort by contract, like every other writer here: a failure is reported as an
  * action, never raised, so a bad `~/.claude.json` can't fail a `grafly init`.
  */
-export function installClaudeGlobal(home, { apply = true } = {}) {
-    const [shim, settings, agent, skill] = claudeGlobalTargets(home);
+export function installClaudeGlobal(home, { apply = true, configDir } = {}) {
+    const [shim, settings, agent, skill] = claudeGlobalTargets(home, configDir);
     const write = apply ? writeOwned : planOwned;
     const out = [];
     for (const [t, content] of [[shim, () => hooksShim(userHooksDistDir())], [agent, devinShimSource]]) {
@@ -113,7 +113,7 @@ export function installClaudeGlobal(home, { apply = true } = {}) {
             // the template appends `/grafly-hooks.cjs`, so the raw path produces a mixed
             // `C:\Users\…\helpers/grafly-hooks.cjs`. Node accepts forward slashes on
             // Windows, so one separator throughout is both correct and readable.
-            out.push(upsertGlobalHooks(settings.id, settings.path, toPosixPath(globalHelpersDir(home)), toPosixPath(agent.path), apply));
+            out.push(upsertGlobalHooks(settings.id, settings.path, toPosixPath(dirname(shim.path)), toPosixPath(agent.path), apply));
         }
         catch {
             out.push({ id: settings.id, path: settings.path, action: 'skipped-unparseable' });

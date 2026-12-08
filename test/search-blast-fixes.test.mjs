@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { grepGraph } from '../dist/search/grep.js';
+import { formatGrepResult } from '../dist/search/grep-cli.js';
 import { blastRadius } from '../dist/blast/blast.js';
 import { changedFiles } from '../dist/blast/diff.js';
 
@@ -31,6 +32,36 @@ test('grep line anchors match in CRLF files', t => {
     assert.equal(result.totalHits, 1);
     assert.equal(result.groups[0].symbol.name, 'done');
     assert.equal(result.groups[0].hits[0].text, 'return 1;');
+});
+
+test('grep retains a late definition at the hit cap and accounts for every omitted reference', t => {
+    const root = fixture(t);
+    writeFileSync(join(root, 'a.js'), 'flush();\n'.repeat(320));
+    writeFileSync(join(root, 'z.js'), 'function flush() {}\n');
+    const graph = { nodes: [
+        ...['a.js', 'z.js'].map(path => ({ id: path, path, name: path, kind: 'file', span: 'L1-L321' })),
+        { id: 'z.js#flush', path: 'z.js', name: 'flush', kind: 'function', span: 'L1-L1' },
+    ], edges: [] };
+    for (const [pattern, opts] of [['flush', { fixed: true }], ['FLUSH', { ignoreCase: true }]]) {
+        const r = grepGraph(graph, root, pattern, opts);
+        assert.equal(r.groups[0].symbol.name, 'flush');
+        assert.deepEqual(r.groups[0].hits, [{ line: 1, text: 'function flush() {}' }]);
+        assert.equal(r.totalHits, 300);
+        assert.equal(r.truncated.hits, 21);
+        assert.equal(r.groups[1].hits.at(-1).line, 299);
+    }
+    assert.equal(grepGraph(graph, root, 'fl.sh', { maxHits: 1 }).groups[0].path, 'a.js');
+    writeFileSync(join(root, 'z.js'), 'function flushCache() {}\n');
+    assert.equal(grepGraph(graph, root, 'flush', { fixed: true, maxHits: 1 }).groups[0].path, 'a.js');
+});
+
+test('human grep ranges preserve gaps, different text and every original JSON hit', t => {
+    const root = fixture(t);
+    writeFileSync(join(root, 'a.js'), 'run();\nrun();\n\nrun();\nreturn run();\n');
+    const graph = { nodes: [{ id: 'a.js', name: 'a.js', kind: 'file', path: 'a.js', span: 'L1-L5' }], edges: [] };
+    const result = grepGraph(graph, root, 'run');
+    assert.match(formatGrepResult(result), /L1-L2: run\(\);\n  L4: run\(\);\n  L5: return run\(\);/);
+    assert.deepEqual(result.groups[0].hits.map(h => h.line), [1, 2, 4, 5]);
 });
 
 test('blast keeps both symbols when two spans are identical', () => {

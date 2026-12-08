@@ -35,10 +35,10 @@ import { recordFollowup } from "../circuit/feedback.js";
 import { wiringPath } from "./write.js";
 import { ask, askAsync } from "../ask/ask.js";
 import { normalizePathPrefix } from "../util/paths.js";
-import { prependExactHits } from "../ask/exact-symbol.js";
+import { definitionFileSymbol, prependExactHits } from "../ask/exact-symbol.js";
 import { fileFirstRoundRobin, roundRobinQueues, } from "../ask/file-selection.js";
 import { fuseScopes, STRONG_FLOOR, HIGH_FLOOR } from "../ask/fuse.js";
-import { grepGraph } from "../search/grep.js";
+import { compareGrepGroups, grepGraph } from "../search/grep.js";
 import { withSavings } from "../context/savings.js";
 import { splitWorkspaceScope } from "../compat/options.js";
 import { workspaceChildPath } from "../util/paths.js";
@@ -298,6 +298,10 @@ export function federateAsk(root, override, query, opts = {}) {
         const federated = [...new Set([...exactHits.map((hit) => hit.scope), ...scopes.federated])];
         return { federated, alsoMatched: scopes.alsoMatched.filter((hit) => !federated.includes(hit.scope)) };
     };
+    if (exactHits.length && definitionFileSymbol(query)) {
+        return { query, mode: "lexical", hits: prependExactHits(exactHits, [], limit),
+            scopes: withExactScopes({ federated: [], alsoMatched: [] }), note: coverageNote(wg) };
+    }
     // Cross-child participation gate on match STRENGTH, not a lenient ratio.
     // Per-child hit scores are each per-child-normalized (top ~1.0 everywhere),
     // so feeding them to fuseScopes makes its gate vacuous across repos — a junk
@@ -526,7 +530,7 @@ export function federateAsk(root, override, query, opts = {}) {
     return result;
 }
 /** Merge every child's `GrepResult` into one, prefixing group paths with the
- * child dir and re-sorting by coupling (inDegree desc, path asc) across repos.
+ * child dir and ranking named definitions before coupling across repos.
  * In-degree stays each child's own — it comes from that child's graph. */
 export function federateGrep(root, override, pattern, opts = {}) {
     const wg = loadWorkspaceGraphs(root, override, loadTraverseCached);
@@ -562,7 +566,7 @@ export function federateGrep(root, override, pattern, opts = {}) {
             });
         }
     }
-    groups.sort((a, b) => b.inDegree - a.inDegree || a.path.localeCompare(b.path));
+    groups.sort(compareGrepGroups);
     const saved = savedChars > 0 ? { files: savedFiles, baselineChars: savedChars } : undefined;
     const result = { pattern, filesSearched, totalHits, groups, truncated, saved };
     return { result, coverage: coverageNote(wg) };

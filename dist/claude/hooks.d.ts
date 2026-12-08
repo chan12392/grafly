@@ -50,4 +50,4 @@ export declare function forgetShown(dir: string, sessionId: string | undefined):
  * ever failing the hook.
  */
 export declare function lastFileScopeHint(dir: string, lastFile: string | null | undefined): string | null;
-export declare function main(event: string): Promise<void>;
+export declare function main(event: string, options?: { autoDeepScheduled?: boolean }): Promise<void>;

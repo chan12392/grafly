@@ -9,7 +9,7 @@ export declare function globalHelpersDir(home: string): string;
  * the picker can report them up front. Both are scoped 'global': they apply to
  * every project opened with Claude Code, not just this one.
  */
-export declare function claudeGlobalTargets(home: string): PlannedWrite[];
+export declare function claudeGlobalTargets(home: string, configDir?: string): PlannedWrite[];
 /**
  * Install the user-level copy: both shims, the skill, and the hook entries that
  * call the shims. Session-start/prompt run the devin-hook shim, as on Codex;
@@ -26,4 +26,5 @@ export declare function claudeGlobalTargets(home: string): PlannedWrite[];
  */
 export declare function installClaudeGlobal(home: string, opts?: {
     apply?: boolean;
+    configDir?: string;
 }): GlobalWrite[];

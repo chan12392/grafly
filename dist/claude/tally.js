@@ -100,31 +100,33 @@ function textOf(content) {
  * is never what the user read.
  */
 export function lastAssistantTurn(transcriptPath) {
+    return proseOf(turnEntries(transcriptPath));
+}
+// Newest first. Older turns in the bounded tail need no JSON parsing.
+function turnEntries(transcriptPath) {
     if (typeof transcriptPath !== 'string' || !transcriptPath)
-        return null;
-    const tail = readTail(transcriptPath);
-    if (!tail)
-        return null;
+        return [];
+    const lines = readTail(transcriptPath).split('\n');
     const entries = [];
-    for (const line of tail.split('\n')) {
-        if (!line.trim())
-            continue;
+    for (let i = lines.length - 1; i >= 0; i--) {
         try {
-            entries.push(JSON.parse(line));
+            const entry = JSON.parse(lines[i]);
+            if (entry?.isSidechain) continue;
+            if (isUserPrompt(entry)) break;
+            if (entry?.type === 'assistant') entries.push(entry);
         }
         catch { /* clipped or partial line */ }
     }
-    // Walk back to the turn boundary, collecting assistant text on the way.
+    return entries;
+}
+export function stopTurn(transcriptPath, includeProse) {
+    const entries = turnEntries(transcriptPath);
+    return { billing: billingOf(entries), turn: includeProse ? proseOf(entries) : null };
+}
+function proseOf(entries) {
     const parts = [];
     let uuid = null;
-    for (let i = entries.length - 1; i >= 0; i--) {
-        const e = entries[i];
-        if (e?.isSidechain)
-            continue;
-        if (isUserPrompt(e))
-            break;
-        if (e?.type !== 'assistant')
-            continue;
+    for (const e of entries) {
         const text = textOf(e?.message?.content);
         if (!text.trim())
             continue;
@@ -153,32 +155,14 @@ export function lastAssistantTurn(transcriptPath) {
  * file, null means "not observed", never "zero".
  */
 export function lastTurnBilling(transcriptPath) {
-    if (typeof transcriptPath !== 'string' || !transcriptPath)
-        return null;
-    const tail = readTail(transcriptPath);
-    if (!tail)
-        return null;
-    const entries = [];
-    for (const line of tail.split('\n')) {
-        if (!line.trim())
-            continue;
-        try {
-            entries.push(JSON.parse(line));
-        }
-        catch { /* clipped or partial line */ }
-    }
+    return billingOf(turnEntries(transcriptPath));
+}
+function billingOf(entries) {
     const seen = new Set();
     let uuid = null;
     let costMicros = 0;
     let tokens = 0;
-    for (let i = entries.length - 1; i >= 0; i--) {
-        const e = entries[i];
-        if (e?.isSidechain)
-            continue;
-        if (isUserPrompt(e))
-            break;
-        if (e?.type !== 'assistant')
-            continue;
+    for (const e of entries) {
         if (uuid === null && typeof e?.uuid === 'string')
             uuid = e.uuid;
         const msg = e?.message;

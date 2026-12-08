@@ -1,4 +1,4 @@
-import { formatUpdateNudge, maybeRefreshBrainRules, maybeRefreshInBackground, readUpdateCache } from './upkeep.js';
+import { formatUpdateNudge, maybeRefreshBrainRules, maybeRefreshInBackground, readUpdateCache, runningVersion } from './upkeep.js';
 /**
  * @param repo    the project dir
  * @param current the running graft's version
@@ -18,7 +18,8 @@ export function runUpkeep(repo, current, opts = {}) {
     try {
         if (opts.background !== false)
             maybeRefreshInBackground(opts.home);
-        const nudge = formatUpdateNudge(current, readUpdateCache(opts.home)?.latest);
+        const latest = readUpdateCache(opts.home)?.latest;
+        const nudge = latest && formatUpdateNudge(current ?? runningVersion(), latest);
         if (nudge)
             lines.push(nudge);
     }

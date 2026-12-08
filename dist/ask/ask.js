@@ -28,7 +28,7 @@ import { fileFirstRoundRobin, roundRobinQueues } from "./file-selection.js";
 import { personalizedPageRank, personalizedPageRankPrepared, preparePageRankPartitions, } from "./graphrank.js";
 import { readSourceFile } from "../util/source.js";
 import { counts, tokenize } from "./index-file.js";
-import { matchesIdentifier, prependExactHits, queryIdentifiers } from "./exact-symbol.js";
+import { definitionFileSymbol, matchesIdentifier, prependExactHits, queryIdentifiers } from "./exact-symbol.js";
 import { rulesForPointers, formatRules } from "../brain/attach.js";
 import { readLink, readRulesCache } from "../brain/link.js";
 import { xerjCandidates } from "../search/xerj.js";
@@ -954,7 +954,9 @@ function lexical(query, corpus, limit, graphRank, inPrefix, fileFirst = true, fi
     const exactLeaders = fileFirst
         ? fileFirstRoundRobin(exact.map((hit) => ({ group: selectionGroupOf.get(hit), value: hit })))
         : exact;
-    const selected = prependExactHits(exactLeaders, ordinarySelected, limit);
+    const selected = exactLeaders.length && definitionFileSymbol(query)
+        ? prependExactHits(exactLeaders, [], limit)
+        : prependExactHits(exactLeaders, ordinarySelected, limit);
     const top = selected[0] ?? scored[0];
     if (fileTopLock && top?.scope && scopeMeta) {
         scopeMeta = {

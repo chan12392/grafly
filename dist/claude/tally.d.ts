@@ -47,3 +47,4 @@ export declare function lastAssistantTurn(transcriptPath: unknown): AssistantTur
  * file, null means "not observed", never "zero".
  */
 export declare function lastTurnBilling(transcriptPath: unknown): TurnBilling | null;
+export declare function stopTurn(transcriptPath: unknown, includeProse?: boolean): { billing: TurnBilling | null; turn: AssistantTurn | null };
