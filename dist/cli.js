@@ -86,6 +86,20 @@ const engineFrom = async (overrides) => {
     const { Grafly } = await import("./engine.js");
     return new Grafly({ ...cliConfig(), ...overrides });
 };
+program.command('doctor [dir]')
+    .description('Check installed Claude, Codex, Devin and agy versions and Grafly wiring')
+    .option('--json', 'print the structured report')
+    .action(async (dir, opts) => {
+        const { hostDoctor } = await import('./hosts/doctor.js');
+        const report = hostDoctor(queryRoot(dir), { readOnly: readOnlyMode(), contextDir: program.opts().dir });
+        if (opts.json) console.log(JSON.stringify(report, null, 2));
+        else for (const h of report.hosts) {
+            const status = h.issues.length ? 'needs attention' : h.version ? 'ok' : 'not installed';
+            console.log(`${h.host}: ${h.changed ? h.previous + ' -> ' : ''}${h.version ?? '—'} (${status})`);
+            for (const issue of h.issues) console.log('  ' + issue);
+        }
+        if (!report.ok) process.exitCode = 1;
+    });
 program.command('migrate-index [dir]')
     .description('Move a verified legacy index to .grafly, preserving settings and an original backup')
     .option('--dry-run', 'show the migration without writing')
@@ -167,7 +181,7 @@ const NO_REFRESH_FLAG = ["--no-refresh", "skip the freshness check — answer fr
  * Commands that own the upgrade story themselves (`version`, `upgrade`) or are
  * the fetch itself (`_update-check`).
  */
-const UPKEEP_SKIP = new Set(["version", "upgrade", "_update-check", "_brain-refresh", "_telemetry-flush", "_self-upgrade"]);
+const UPKEEP_SKIP = new Set(["doctor", "version", "upgrade", "_update-check", "_brain-refresh", "_telemetry-flush", "_self-upgrade"]);
 /**
  * Every other command: top up the cached registry answer in the background and,
  * if a newer Grafly is out, say so once on stderr. This is what makes the CLI the

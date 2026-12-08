@@ -8,7 +8,7 @@ export interface UpkeepResult {
  * @param opts.background  false in hook contexts: read the update cache, never
  *   spawn a fetch. Hooks run under a hard timeout and must stay off the network.
  */
-export declare function runUpkeep(repo: string, current: string, opts?: {
+export declare function runUpkeep(repo: string, current?: string, opts?: {
     background?: boolean;
     home?: string;
 }): UpkeepResult;

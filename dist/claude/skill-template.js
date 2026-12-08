@@ -6,161 +6,31 @@
 export function skillTemplate() {
     return `---
 name: grafly
-description: Use in any repo indexed by grafly (a .grafly/ directory at its
-  root). For ANY task there, whether understanding how something works, finding
-  where code lives, tracing what calls a symbol or what a change breaks, or
-  scoping an edit, get your context from grafly before grepping or reading
-  source files.
+description: Locate code, trace dependencies and scope edits in repositories indexed by grafly. Consult the graph before broad searches or source reads.
 ---
 
-# grafly
+# Grafly
 
-\`.grafly/\` holds a graph of this repo: small markdown nodes that each explain one
-part in prose and name the exact \`file:line\` spans they cover, plus a wiring
-graph of who-calls-what. Querying a node costs a few hundred tokens; rebuilding
-that understanding by reading source costs thousands, and misses the edges.
+Choose the command that answers the question. Each result cites its source range.
 
-Every command below is \`$0\`, needs no API key, and returns in under a second.
-There are six of them. **Pick the one that fits the task, run it, act on the
-answer; don't chain tools hoping for more. Most tasks need one call.**
+| Need | Command |
+| --- | --- |
+| Locate code or explain a flow | \`grafly ask "<question>"\`. Add \`--source -n 1\` for one definition. Widen \`-n\` for collisions or multiple bodies, and use \`--full\` for a longer span. |
+| Find every indexed occurrence | \`grafly grep "<pattern>"\`. Use \`--fixed\` for literals, \`-i\` to ignore case. If a signature misses, try the bare name. Check unreadable files and omitted hit counts. |
+| Inspect a file's API | \`grafly skeleton <file>\` lists signatures and spans. |
+| Find callers or assess an edit | \`grafly callers <sym>\`. Use \`--direction out\` for dependencies, \`--depth 2\` for nearby impact or \`--depth all\` for the connected closure before a refactor. Qualify ambiguous names. |
+| Explore an unfamiliar project | \`grafly map\` shows directory hubs. Read the named cards. \`--max-dirs N\` widens the view. |
 
-## The tools
+Scope a monorepo search with \`--in <path>/\`. Use the cited span directly. For a weak match, choose a different tool for the missing evidence. Search unindexed files with ordinary filesystem tools. Keep Grafly output intact so truncation notices and savings remain visible.
 
-### 1 · \`grafly ask "<question>"\`: locate a definition or inspect its code
-Ranked retrieval over the graph, routed automatically between prose nodes and
-the wiring graph, returning the top hits with exact \`file:line\`.
-- For a location, cite the pointer. For one definition add \`--source -n 1\`.
-  Widen for ambiguous hits or multiple bodies. Add \`--full\` when a crux is too small.
-- \`--in <path>\` narrows to a subtree before ranking; \`-n N\` caps results (default 8).
-- **Use it when** the question is conceptual or locational: "how does auth
-  work", "where is rate-limiting handled", "what assembles the request pipeline".
-- One ask usually answers. A genuinely multi-part question needs one ask per
-  distinct sub-aspect, never the same question reworded. Few or weak hits mean
-  switch tool (grep / skeleton / callers), don't re-ask.
+## Index and read-only work
 
-### 2 · \`grafly grep "<pattern>"\`: exhaustive find
-Regex (or \`--fixed\` for a literal) over every indexed file, hits **grouped by
-enclosing symbol** and ranked by coupling; it also reports files it couldn't read.
-- **Use it when** you need every occurrence: all call sites, all uses of a
-  constant, all providers. \`ask\` is ranked top-N and *will* miss instances;
-  grep won't. One grep replaces a spray of asks.
-- Search a **short symbol name or literal**, not a full guessed signature: an
-  over-specific regex (\`func (s *Server) GenerateHandler\`) returns nothing even
-  when the code is indexed. If a grep misses, **loosen it** (drop the receiver
-  and signature, keep the bare name) and retry \`grafly grep\` — do NOT switch to
-  raw \`grep -rn\`, which is slower and unranked.
-- \`-i\` case-insensitive; \`--in <path>\` scopes to a subtree. Raw \`grep -rn\` is
-  only for files grafly genuinely doesn't index (docs, configs, brand-new files).
+Queries normally refresh the structural graph. \`.grafly/INDEX.md\` and the Markdown cards can lag behind edits. Use \`grafly check\` for CI and \`grafly build\` to create an index. Add \`--deep\` when a concept map is requested.
 
-### 3 · \`grafly skeleton <file>\`: a file's API at a glance
-Signatures-only view of one file (every function / method / type with its span)
-in ~200 tokens, ~10x cheaper than reading the file.
-- **Use it when** you need "what's in this file / what can I call here" before
-  editing or wiring into it. One skeleton is the whole answer for a file; don't
-  re-skeleton the same file, and don't skeleton every file \`map\` already named.
+For an audit, add \`--read-only\` or set \`GRAFLY_READONLY=1\` to query the saved index without refresh or cache writes. \`--no-refresh\` still permits the ask answer cache.
 
-### 4 · \`grafly callers <symbol>\`: the exact edges
-Precomputed call/reference edges, not a text search. Symbol can be bare
-(\`Foo\`), qualified (\`Class.method\`), or package-qualified (\`pkg.Fn\`).
-- default \`--direction in\`: **who calls/references** this; run before you
-  rename, delete, or change its signature.
-- \`--direction out\`: **what this symbol itself calls/depends on** (the old \`callees\`).
-- \`--depth N\`: walk transitively N hops for the **full blast radius** (the old
-  \`impact\`); \`--depth 2\` is the usual "what breaks if I touch this".
-- \`--depth all\`: the **entire connected closure** — every source reachable
-  through the edges. Reach for this before a **refactor, rename, or any
-  multi-file change**: it surfaces the sibling and downstream files (platform
-  variants, a module you must split out) that a single-file edit would miss.
+## Savings
 
-### 5 · \`grafly map\`: orientation for an unfamiliar repo or area
-A token-budgeted tour: directory clusters, per-directory hubs, and global
-hotspots, straight from the wiring graph.
-- **Use it when** you land in a repo cold or are asked for "the architecture".
-  \`map\` alone is the answer: read the hub cards it names; do NOT then skeleton
-  or ask your way through every subsystem it lists. \`--max-dirs N\` widens it.
-
-### 6 · Lifecycle: \`grafly build\` / \`grafly check\`
-Every tool above refreshes the graph itself before answering, so what those tools
-return always describes the code as it is right now — including edits you just made
-and have not committed. You do **not** need to run \`build\` after editing.
-
-One caveat, if you \`grep\` the markdown under \`.grafly/\` directly: those cards are a
-projection, rebuilt at the end of the turn rather than on each query, so after an edit
-they can lag. The tools above never do — prefer them, and treat a card's spans as
-stale if you have edited that file this turn.
-
-\`build\` is for the LLM layer (\`--deep\` adds a concept map; skip unless asked);
-\`check\` fails when \`.grafly/\` is stale, for CI.
-
-**Read-only work** (audits, investigations that must change nothing): add
-\`--read-only\` to any grafly command (\`ask\`, \`grep\`, \`callers\`, \`skeleton\`, …), or set \`GRAFLY_READONLY=1\`. It
-answers from the saved index and writes nothing: no refresh, no answer cache. \`--no-refresh\` alone
-is not read-only: \`ask\` still writes its answer cache. Use grafly this way rather
-than falling back to raw \`grep\` or a temp copy.
-
-## Scenarios: the shortest path through a coding task
-
-| When you're… | Reach for | Calls |
-|---|---|---|
-| Onboarding / "explain this codebase" | \`grafly map\`, then read the named hub cards | 1 |
-| Understanding a flow ("how does X work") | \`grafly ask "<flow>" --source\` | 1 |
-| Finding where a change belongs | \`grafly ask "where is <behavior>"\` | 1 |
-| Editing a symbol you can already name | \`grafly grep "<symbol>"\`, edit at the \`file:line\` (skip \`ask\` — you know where it is) | 1 |
-| Renaming / deleting / changing a signature | \`grafly callers <sym> --depth 2\` first | 1 |
-| Refactor / multi-file change (before editing) | \`grafly callers <sym> --depth all\` — map every connected file, don't stop at the first | 1 |
-| "What does this depend on?" | \`grafly callers <sym> --direction out\` | 1 |
-| Finding every occurrence of a pattern | \`grafly grep "<literal>"\` | 1 |
-| "What's the API of this file?" | \`grafly skeleton <file>\` | 1 |
-| Debugging a failure in area X | \`grafly ask "<symptom>" --source\`, then \`callers\` on the suspect | 1–2 |
-| Judging a diff's risk before merge | \`grafly callers <changed sym> --depth 2\` | 1 / symbol |
-| Working inside one repo of a monorepo | add \`--in <scope>/\` to ask / grep / callers | n/a |
-
-In a multi-repo workspace, grafly ranks fairly so the biggest repo can't drown
-the rest, and every hit carries a \`[scope/]\` label naming its sub-project; when
-you already know where you're working, narrow with \`grafly ask "<task>" --in <scope>/\`.
-
-## Spend the fewest calls
-- A node's \`covers:\` list already gives exact \`file:line\` for every symbol, so
-  cite straight from it. The spans are generated from source and authoritative;
-  don't re-open or re-grep files to "double-check".
-- When the task already names the file or symbol to change, go straight there:
-  \`grafly grep "<symbol>"\` for the exact \`file:line\`, then edit. Reserve
-  \`grafly ask\` for when you don't yet know where the code lives — an \`ask\`
-  round-trip is wasted on a target you can already name.
-- Trust the answer and act. Reach for a second tool only when the first genuinely
-  fell short: weak hits, a truncated span, or a need to be exhaustive.
-- If grafly names a path that isn't on disk, its concept map predates a deletion,
-  move or branch switch. Don't read the missing file — \`grafly grep\` the symbol
-  to find where it lives now; \`grafly build --deep\` refreshes the map.
-
-## Report what grafly saved, every turn
-Each retrieval tool **opens** its output with a \`[grafly] tokens saved ≈ N\` line:
-the estimated tokens that call saved versus reading the files it covers whole.
-For free-form replies after using Grafly, close with a one-line
-tally summing those numbers across every grafly call you made, e.g.
-\`🌱 grafly saved ~12,400 tokens this turn (3 calls)\`. A call with no such line
-(tiny files, where the pointers cost as much as the source) saved nothing, so
-skip it. This is the per-turn figure; the statusline carries the running
-session total. Omit the tally when the user requests exact output or structured data.
-
-Once a turn has been billed, each line also states what that call was worth in
-dollars, at the rate this session is actually paying for input tokens — include
-that total alongside the tokens, e.g. \`🌱 grafly saved ~12,400 tokens (~$0.04)
-this turn\`. When a line carries no dollar figure, report tokens alone rather
-than pricing them yourself.
-
-**Never pipe a grafly command through \`head\`, \`tail\`, \`sed -n\` or
-\`Select-Object -First/-Last\`.** Every tool
-is already capped and states what it dropped; clipping it costs you hits you
-asked for, and it silently drops the savings line the statusline's running
-total is parsed from.
-
-## When grafly isn't enough
-- Span truncated ("+N more lines"): open the file at that exact range.
-- A node lacks a detail: ask a more specific question; only then read source at
-  the exact \`file:line\`, never a whole file to rebuild understanding grafly gives.
-- You may also grep / ls / cat inside \`.grafly/\` directly (plain markdown;
-  \`.grafly/INDEX.md\` indexes the nodes), but the tools above are faster and
-  exhaustive where it matters, so reach for them first.
+For a free-form reply, sum the reported token estimates once per call and include the dollar total when supplied. Example: \`🌱 grafly saved ~12,400 tokens this turn (3 calls)\`. Omit the tally for exact-output or structured replies.
 `;
 }

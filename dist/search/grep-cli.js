@@ -11,8 +11,14 @@ function groupHeader(g) {
 }
 function formatGroup(g) {
     const lines = [groupHeader(g)];
-    for (const h of g.hits)
-        lines.push(`  L${h.line}: ${h.text}`);
+    for (let i = 0; i < g.hits.length; i++) {
+        const first = g.hits[i];
+        while (i + 1 < g.hits.length && g.hits[i + 1].line === g.hits[i].line + 1 &&
+            g.hits[i + 1].text === first.text) i++;
+        const last = g.hits[i].line;
+        const label = last === first.line ? `L${first.line}` : `L${first.line}-L${last}`;
+        lines.push(`  ${label}: ${first.text}`);
+    }
     return lines.join("\n");
 }
 /** `"<pattern>" — N hits in M symbols across K files (searched T indexed files)` */

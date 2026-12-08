@@ -98,7 +98,7 @@ function retrievalBody(hits) {
     // tokens are always fresh full-price input, so the pack stays tiny).
     const header = hits.some((h) => h.code)
         ? '[grafly] retrieved context, read these spans; do not re-open the files:'
-        : '[grafly] starting points — open a cited range for code; use `grafly callers <sym>` for impact or `grafly grep "<literal>"` for every occurrence:';
+        : '[grafly] starting points — open the cited ranges:';
     return `${header}\n${blocks.join('\n')}`;
 }
 /** Tokens saved (baseline − this pack), or 0 when no honest estimate applies. */
@@ -230,7 +230,7 @@ export function relevantRetrieval(ask, s, cap = 3, projectDir, trusted = false) 
  * commands, the pick-one discipline, the tally reminder) cache-identical;
  * `grafly map` stays the pull path for repo shape. The discretionary skill
  * carries the full guidance once loaded. */
-const ORIENTATION_LINE = `[grafly] Locate with grafly ask "<task>". For one definition add --source -n 1; widen for ambiguous hits or multiple bodies. Pick one: grafly grep "<literal>" for all occurrences · grafly skeleton <file> for its API · grafly callers <sym> [--depth N|all] for edges · grafly map. Narrow with --in <path>/. Never pipe through head/tail. For exact-output requests return the answer alone; otherwise report the 🌱 estimate.`;
+const ORIENTATION_LINE = `[grafly] grafly ask "<task>" locates code. One definition: --source -n 1; widen if ambiguous. grep "<literal>" for occurrences, skeleton <file> for API, callers <sym> --depth N|all for edges, map for overview. Scope: --in <path>/. Keep output intact. Report 🌱 savings on free-form replies only.`;
 export function formatOrientation(staleNote) {
     const banner = staleNote ? `${staleNote}\n\n` : "";
     return `${banner}${ORIENTATION_LINE}`;

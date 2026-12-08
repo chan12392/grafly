@@ -24,8 +24,7 @@ function state() {
     try { return JSON.parse(readFileSync(join(searchHome(), "state.json"), "utf8")); }
     catch { return null; }
 }
-export function serviceRequest(request, timeout = request.action === "search" ? 0 : 30000) {
-    const saved = state();
+export function serviceRequest(request, timeout = request.action === "search" ? 0 : 30000, saved = state()) {
     if (!saved || (request.action === "search" && saved.packageRoot !== packageRoot)) return Promise.resolve(null);
     return new Promise((done) => {
         const socket = connect(searchEndpoint());
@@ -84,12 +83,13 @@ export function restartStaleResident() {
     return true;
 }
 export async function tryResidentSearch(argv, { restart = restartStaleResident } = {}) {
+    if (process.env.GRAFLY_NO_DAEMON === "1" || !argv.some((a) => residentCommands.includes(a))) return false;
     const saved = state();
-    if (process.env.GRAFLY_NO_DAEMON === "1" || !saved || !argv.some((a) => residentCommands.includes(a))) return false;
+    if (!saved || saved.packageRoot !== packageRoot) return false;
     const request = await parseResidentRequest(argv);
     if (!request) return false;
     // A resident keeps the modules it loaded at startup; never let it answer with old code.
-    if (saved.packageRoot === packageRoot && saved.code !== codeStamp()) {
+    if (saved.code !== codeStamp()) {
         restart();
         return false;
     }
@@ -101,7 +101,7 @@ export async function tryResidentSearch(argv, { restart = restartStaleResident }
     // A read-only build is refused by the local CLI; never hand it to a service that might run it.
     if (request.command === "build" && (process.env.GRAFLY_READONLY === "1" || argv.includes("--read-only"))) return false;
     request.env = Object.fromEntries(Object.entries(process.env).filter(([key]) => requestEnv.test(key)));
-    const response = await serviceRequest({ action: "search", ...request });
+    const response = await serviceRequest({ action: "search", ...request }, 0, saved);
     if (!response || !Number.isInteger(response.exitCode) || typeof response.stdout !== "string" || typeof response.stderr !== "string") return false;
     process.stdout.write(response.stdout);
     process.stderr.write(response.stderr);

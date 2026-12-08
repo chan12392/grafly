@@ -13,7 +13,6 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { homedir, tmpdir } = require('os');
 const { execFileSync } = require('child_process');
-const { createHash } = require('crypto');
 
 const EVENT = process.argv[2] || 'prompt';
 // Filled by the installer: a copied hook must work with local/npx installations.
@@ -73,36 +72,10 @@ try {
 const EVENT_NAMES = { 'session-start': 'SessionStart', prompt: 'UserPromptSubmit' };
 const BUILD_STALE_MS = 60 * 60 * 1000; // retry a failed build at most hourly
 const SELF_UPDATE_MS = 24 * 60 * 60 * 1000; // self-update probe at most daily
-const STARTUP_DEDUP_MS = 5000;
-
-// A home workspace can load both the account and project hook registrations.
-// Suppress only simultaneous, identical startup orientation. A resume/compact,
-// changed index list, different session, or later startup still gets its context.
-// Atomic creation also covers concurrent registrations; cache failures emit.
-function claimStartup(root, input, context, now = Date.now()) {
-  const id = input.session_id || input.thread_id || process.env.CODEX_THREAD_ID;
-  if (!id || (input.source && input.source !== 'startup')) return true;
-  const key = createHash('sha256').update(JSON.stringify([id, context])).digest('hex');
-  try {
-    const file = path.join(indexDir(root), '.cache', 'hook-startup', `${key}.stamp`);
-    require(path.join(PKG, 'util', 'safe-path.cjs')).assertNoSymlinks(file);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    try {
-      // NTFS and the Windows coarse wall clock can differ by a few milliseconds.
-      // A slightly future timestamp still belongs to the same startup burst.
-      const age = now - Math.floor(fs.statSync(file).mtimeMs);
-      if (age >= -1000 && age < STARTUP_DEDUP_MS) return false;
-      fs.unlinkSync(file);
-    } catch (error) {
-      if (error.code !== 'ENOENT') return true;
-    }
-    try {
-      fs.writeFileSync(file, '', { flag: 'wx' });
-      return true;
-    } catch (error) {
-      return error.code !== 'EEXIST';
-    }
-  } catch { return true; }
+function claimStartup(root, ...args) {
+  // An older package can still serve a previously copied host shim.
+  try { return require(path.join(PKG, 'claude', 'startup.cjs')).claimStartup(indexDir(root), ...args); }
+  catch { return true; }
 }
 
 // Grafly builds write <repo>/grafly/; legacy <repo>/graft/ indexes still work
@@ -329,7 +302,7 @@ async function main() {
     await homeWorkspace(root, input);
     return;
   }
-  await tryAutoDeep(root, input);
+  const autoDeepScheduled = await tryAutoDeep(root, input);
   process.env.CLAUDE_PROJECT_DIR = root;
   // hooks.js reads fd 0 synchronously (already consumed above); GRAFLY_TEST_STDIN
   // is its input seam, so hand the buffered payload through the env instead.
@@ -338,7 +311,7 @@ async function main() {
   process.env.GRAFLY_TEST_STDIN = payload;
   process.env.GRAFT_TEST_STDIN = payload;
   const m = await import(pathToFileURL(ENTRY).href);
-  await m.main(EVENT);
+  await m.main(EVENT, { autoDeepScheduled });
 }
 
 module.exports = { findIndex, claimStartup, autoBuildRoot, runtimeDir, selfUpgradeDue };

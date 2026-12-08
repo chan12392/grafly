@@ -15,6 +15,8 @@ export interface GrepSymbolRef {
     span: string;
 }
 export interface GrepGroup {
+    /** Includes a matching line at the indexed start of the named definition. */
+    exactDefinition?: true;
     /** null → file-level: the hit lies outside every indexed symbol's span
      * (module-level code — imports, top-level statements, module constants). */
     symbol: GrepSymbolRef | null;
@@ -32,7 +34,7 @@ export interface GrepResult {
     filesSearched: number;
     /** Hits actually collected (<= maxHits). */
     totalHits: number;
-    /** Sorted: inDegree desc, then path asc. */
+    /** Exact definition groups first, then inDegree desc and path asc. */
     groups: GrepGroup[];
     /** Dropped counts — never silent. `files`: indexed file nodes that
      * couldn't be read within the checkout. `hits`: matches found beyond `maxHits`,
@@ -57,3 +59,4 @@ export interface GrepOptions {
     maxHits?: number;
 }
 export declare function grepGraph(graph: GraphV1, repoRoot: string, pattern: string, opts?: GrepOptions): GrepResult;
+export declare function compareGrepGroups(a: GrepGroup, b: GrepGroup): number;

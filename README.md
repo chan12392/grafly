@@ -114,12 +114,14 @@ Installing Grafly changes no agent settings. Opt in explicitly:
 grafly init --dry-run    # preview
 grafly init              # wire detected agents
 grafly hooks             # reconcile hooks with installed defaults
+grafly doctor            # check CLI versions and installed wiring
 grafly uninstall         # remove the integration
 ```
 
 Existing hooks from other tools are preserved. Hermes automatic retrieval is described
 in [docs/HERMES_HOOK.md](docs/HERMES_HOOK.md).
 
+`grafly doctor [dir]` checks Claude, Codex, Devin and Antigravity (`agy`). It compares installed wiring with the installer and records observed CLI versions in the index's `.cache/doctor-hosts.json`. A later run prints version changes. Use `--read-only` to keep the previous baseline and `--json` for machine-readable findings. Wiring or probe failures set exit code 1.
 
 ### Grok Build / Cursor plugin
 
