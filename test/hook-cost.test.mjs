@@ -29,7 +29,13 @@ test('a duplicate indexed repository startup emits once and resume restores the 
     fs.mkdirSync(join(root, '.grafly'));
     fs.writeFileSync(join(root, '.grafly/INDEX.md'), 'index');
     const output = [];
-    const write = t.mock.method(process.stdout, 'write', s => { output.push(JSON.parse(s).hookSpecificOutput); return true; });
+    // The test runner shares stdout for its own serialized reports; capture only the hook's JSON lines.
+    const forward = process.stdout.write.bind(process.stdout);
+    const write = t.mock.method(process.stdout, 'write', (s, ...rest) => {
+        if (typeof s !== 'string' || !s.startsWith('{')) return forward(s, ...rest);
+        output.push(JSON.parse(s).hookSpecificOutput);
+        return true;
+    });
     for (const source of ['startup', 'startup', 'resume']) {
         process.env.GRAFLY_TEST_STDIN = JSON.stringify({ source, session_id: 'one' });
         await main('session-start');
