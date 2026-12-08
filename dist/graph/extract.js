@@ -262,9 +262,11 @@ export function nativeReady(lang) {
  * every `.type` read crosses into native code. The library names each class
  * after its node type (`function_definition` → FunctionDefinitionNode), so
  * map the names back and pin them before any tree is walked. A name two types
- * share is left to the native getter. */
+ * share is left to the native getter. The same classes also keep their first
+ * `namedChildren` list (see below). */
 function pinNodeTypes(grammar) {
     const base = require("tree-sitter").SyntaxNode;
+    const nativeKids = Object.getOwnPropertyDescriptor(base.prototype, "namedChildren")?.get;
     const byClass = new Map();
     for (const { type, named } of grammar.nodeTypeInfo ?? []) {
         if (!named)
@@ -277,8 +279,18 @@ function pinNodeTypes(grammar) {
         const type = cls && cls !== base && !Object.hasOwn(cls.prototype, "type") ? byClass.get(cls.name) : null;
         if (type)
             Object.defineProperty(cls.prototype, "type", { value: type, configurable: true });
+        // Extraction walks each tree several times (definitions, bindings,
+        // imports, scopes), and every `namedChildren` read re-marshals the
+        // child list from native code. A tree never changes after parse, so
+        // the first list is kept on the node. Callers only read it.
+        if (type && nativeKids && !Object.hasOwn(cls.prototype, "namedChildren"))
+            Object.defineProperty(cls.prototype, "namedChildren", {
+                configurable: true,
+                get() { return this[KIDS] ??= nativeKids.call(this); },
+            });
     }
 }
+const KIDS = Symbol("namedChildren");
 export function missingNativePackages(langs) {
     if (coreUnavailable)
         return ["tree-sitter"];
