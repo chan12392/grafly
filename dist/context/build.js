@@ -16,6 +16,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { walkDir } from "../ingest/fs.js";
 import { filterByOnlyDirs } from "../graph/source-files.js";
 import { readFingerprint } from "../graph/fingerprint.js";
+import { mapWithConcurrency } from "../util/concurrency.js";
 import { contentHash } from "../util/id.js";
 import { relPosix } from "../util/paths.js";
 import { readSourceFile } from "../util/source.js";
@@ -408,17 +409,4 @@ function saveCache(outDir, cache) {
 function summaryCheckpointMs() {
     const raw = Number(process.env.GRAFLY_SUMMARY_CHECKPOINT_MS ?? process.env.GRAFT_SUMMARY_CHECKPOINT_MS);
     return Number.isFinite(raw) && raw >= 0 ? raw : 15_000;
-}
-/** Run `fn` over `items` with at most `limit` in flight, preserving order. */
-async function mapWithConcurrency(items, limit, fn) {
-    const results = new Array(items.length);
-    let next = 0;
-    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-        while (next < items.length) {
-            const i = next++;
-            results[i] = await fn(items[i], i);
-        }
-    });
-    await Promise.all(workers);
-    return results;
 }

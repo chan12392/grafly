@@ -152,10 +152,10 @@ export function goReceiverVarOf(node) {
     return param?.childForFieldName("name")?.text ?? null;
 }
 /** The receiver's base type name for a Go method, unwrapping a pointer receiver
- * (`func (w *Worker) …` → `Worker`). Mirrors extract.ts's own `goReceiverType`
- * (duplicated, not imported, per this file's no-value-import-of-extract rule).
- * Null if it can't be read. */
-function goReceiverTypeOf(node) {
+ * (`func (w *Worker) …` → `Worker`). extract.ts imports it from here, the
+ * direction this file's no-value-import-of-extract rule allows. Null if it
+ * can't be read. */
+export function goReceiverTypeOf(node) {
     const recv = node.childForFieldName("receiver");
     const param = recv?.namedChildren.find((c) => c.type === "parameter_declaration");
     let type = param?.childForFieldName("type");
