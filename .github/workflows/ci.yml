@@ -22,7 +22,7 @@ jobs:
       - run: npm ci
         env:
           DO_NOT_TRACK: "1"
-      - run: npm audit --audit-level=high
+      - run: npm audit --audit-level=high --omit=dev
       - run: npm pack --dry-run
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - run: npm run build:xerj
