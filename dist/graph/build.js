@@ -109,7 +109,8 @@ export async function buildGraph(dir, opts = {}) {
     // Enumerate once: source extraction, scope discovery, and Go module
     // resolution must agree on the same Git-ignore-aware working-tree view —
     // including the repo's persisted directory and submodule choices.
-    const walked = walkRepo(root);
+    // A caller that just enumerated the tree (the refresh probe) hands its walk in.
+    const walked = opts.repoFiles ?? walkRepo(root);
     const onlyDirs = opts.onlyDirs && opts.onlyDirs.length > 0 ? new Set(opts.onlyDirs) : undefined;
     const repoFiles = filterByOnlyDirs(walked, root, onlyDirs);
     const extensions = normalizeExtensions(opts.extensions);

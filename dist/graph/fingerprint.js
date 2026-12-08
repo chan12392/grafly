@@ -112,7 +112,7 @@ export function driftCount(d) {
  * `GRAFT_REFRESH=hash` skips the stat fast path and hashes every file, for the
  * rare tooling that rewrites content while preserving size and mtime.
  */
-export function probeDrift(root, outDir) {
+export function probeDrift(root, outDir, repoFiles) {
     const fp = readFingerprint(outDir);
     if (!fp)
         return null;
@@ -120,7 +120,7 @@ export function probeDrift(root, outDir) {
     const seen = new Set();
     const onlyDirs = fp.onlyDirs && fp.onlyDirs.length > 0 ? new Set(fp.onlyDirs) : undefined;
     // One enumeration (a `git ls-files` spawn) serves both the material and the source probe.
-    const repoFiles = walkRepo(root);
+    repoFiles ??= walkRepo(root);
     const materials = probeMaterialDrift(root, outDir, onlyDirs, alwaysHash(), repoFiles);
     if (!materials) return null;
     for (const key of ["added", "changed", "removed"]) drift[key].push(...materials[key]);

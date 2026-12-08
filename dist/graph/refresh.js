@@ -40,6 +40,7 @@ import { driftCount, isClean, probeDrift, readFingerprint } from "./fingerprint.
 import { invalidateGraphCaches, loadGraphCached } from "./load.js";
 import { seedGraph } from "./seed.js";
 import { wiringPath } from "./write.js";
+import { walkRepo } from "../ingest/fs.js";
 /** How long to wait for another process's in-flight rebuild before giving up and
  * answering from the current graph. Long enough to ride out a small repo's build,
  * short enough that a tool call never feels hung. */
@@ -155,7 +156,9 @@ export async function ensureFreshGraph(root, opts = {}) {
         // null = no fingerprint at all: a graph built before this mechanism existed,
         // or by a different extractor build. Rebuild once — that lays the fingerprint
         // down, so it costs exactly one build, not one per query.
-        const drift = probeDrift(dir, outDir);
+        // One enumeration serves the probe and, when nobody else holds the lock, the rebuild.
+        let walked = walkRepo(dir);
+        const drift = probeDrift(dir, outDir, walked);
         if (drift && isClean(drift))
             return seedNote ? { refreshed: false, note: seedNote } : CLEAN;
         // On the default layout this is `<root>/graft/.cache/.sync.lock`, the very file
@@ -180,7 +183,8 @@ export async function ensureFreshGraph(root, opts = {}) {
             // of them pure waste, and the last tool call pays for all of it. A null drift
             // means "no fingerprint" and still has to build.
             // A lock taken on the first try queued behind nobody, so the probe above stands.
-            const now = drift && !immediate ? probeDrift(dir, outDir) : null;
+            if (!immediate) walked = walkRepo(dir);
+            const now = drift && !immediate ? probeDrift(dir, outDir, walked) : null;
             if (now && isClean(now)) {
                 invalidateGraphCaches(outDir);
                 return seedNote ? { refreshed: false, note: seedNote } : CLEAN;
@@ -198,7 +202,7 @@ export async function ensureFreshGraph(root, opts = {}) {
             const onlyDirs = readFingerprint(outDir)?.onlyDirs ?? meta?.onlyDirs;
             const { buildGraph } = await import("./build.js");
             const extensions = meta?.extensions;
-            const built = await buildGraph(dir, { contextDir: opts.contextDir, graphOnly: true, onlyDirs, extensions });
+            const built = await buildGraph(dir, { contextDir: opts.contextDir, graphOnly: true, onlyDirs, extensions, repoFiles: walked });
             invalidateGraphCaches(outDir);
             const note = built.structuralErrors ? `graph refresh incomplete: ${built.structuralErrors} structural error(s)`
                 : built.materials.errors.length ? `material refresh incomplete: ${built.materials.errors.length} extraction error(s)` : seedNote;
