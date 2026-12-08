@@ -49,7 +49,7 @@ export interface MaterialProvenance {
 export declare function materialsPath(outDir: string): string;
 export declare function readMaterials(outDir: string): { version: number; files: MaterialFile[] } | undefined;
 export declare function listMaterialStats(root: string, outDir: string, repoFiles?: string[], onlyDirs?: ReadonlySet<string>): Array<{ abs: string; rel: string; size: number; mtimeMs: number }>;
-export declare function probeMaterialDrift(root: string, outDir: string, onlyDirs?: ReadonlySet<string>, alwaysHash?: boolean): { added: string[]; changed: string[]; removed: string[] } | null;
+export declare function probeMaterialDrift(root: string, outDir: string, onlyDirs?: ReadonlySet<string>, alwaysHash?: boolean, repoFiles?: string[]): { added: string[]; changed: string[]; removed: string[] } | null;
 export declare function buildMaterials(root: string, outDir: string, repoFiles: string[], graph: GraphV1, opts?: { vision?: ChatModel }): Promise<MaterialStats>;
 export declare function materialConcepts(outDir: string): Array<{
     slug: string; name: string; kind: "document" | "image"; sources: string[]; pointer: string;

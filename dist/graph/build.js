@@ -13,7 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { walkDir } from "../ingest/fs.js";
+import { walkRepo } from "../ingest/fs.js";
 import { contextDirFor, ensureGitignored, ensureSearchable } from "../context/node-file.js";
 import { extractFile, languageLabelOf, languageOf, missingNativePackages, nativeReady } from "./extract.js";
 import { extractGeneric, fallbackLangOf, genericLangOf, warmGenericGrammars } from "./generic.js";
@@ -21,7 +21,6 @@ import { containerLangOf, extractContainer, warmContainerGrammars } from "./cont
 import { contentHash } from "../util/id.js";
 import { relPosix } from "../util/paths.js";
 import { readSourceFile } from "../util/source.js";
-import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs } from "../util/state.js";
 import { emptyExtractCache, readExtractCache, writeExtractCache, } from "./extract-cache.js";
 import { writeFingerprint } from "./fingerprint.js";
 import { seedGraph } from "./seed.js";
@@ -110,10 +109,7 @@ export async function buildGraph(dir, opts = {}) {
     // Enumerate once: source extraction, scope discovery, and Go module
     // resolution must agree on the same Git-ignore-aware working-tree view —
     // including the repo's persisted directory and submodule choices.
-    const walked = walkDir(root, readIncludeDirs(root), {
-        followSubmodules: readFollowSubmodules(root),
-        followNestedRepos: readFollowNestedRepos(root),
-    });
+    const walked = walkRepo(root);
     const onlyDirs = opts.onlyDirs && opts.onlyDirs.length > 0 ? new Set(opts.onlyDirs) : undefined;
     const repoFiles = filterByOnlyDirs(walked, root, onlyDirs);
     const extensions = normalizeExtensions(opts.extensions);

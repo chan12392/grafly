@@ -162,7 +162,8 @@ export async function ensureFreshGraph(root, opts = {}) {
         // the Claude Code hooks lock — so this refresh and the background sync can
         // never rebuild at the same time.
         const lockCache = join(outDir, CACHE_DIR);
-        if (!(await waitForLock(lockCache))) {
+        const immediate = acquireLockIn(lockCache);
+        if (!immediate && !(await waitForLock(lockCache))) {
             const busy = "a graph rebuild is already in flight — answering from the current graph";
             return {
                 refreshed: false,
@@ -178,7 +179,8 @@ export async function ensureFreshGraph(root, opts = {}) {
             // parallel queries on one edited file produce four full rebuilds, three
             // of them pure waste, and the last tool call pays for all of it. A null drift
             // means "no fingerprint" and still has to build.
-            const now = drift ? probeDrift(dir, outDir) : null;
+            // A lock taken on the first try queued behind nobody, so the probe above stands.
+            const now = drift && !immediate ? probeDrift(dir, outDir) : null;
             if (now && isClean(now)) {
                 invalidateGraphCaches(outDir);
                 return seedNote ? { refreshed: false, note: seedNote } : CLEAN;

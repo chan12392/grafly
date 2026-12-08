@@ -13,13 +13,12 @@
  */
 import { readFileSync, writeFileSync, renameSync, mkdirSync, mkdtempSync, existsSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { walkDir } from "../ingest/fs.js";
+import { walkRepo } from "../ingest/fs.js";
 import { filterByOnlyDirs } from "../graph/source-files.js";
 import { readFingerprint } from "../graph/fingerprint.js";
 import { contentHash } from "../util/id.js";
 import { relPosix } from "../util/paths.js";
 import { readSourceFile } from "../util/source.js";
-import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs } from "../util/state.js";
 import { LlmFailureGate } from "../ai/failure.js";
 import { CACHE_DIR, MANIFEST_VERSION, contextDirFor, digestSources, existingNodeSlugs, slugify, writeManifest, writeNode, readNodes, readManifest } from "./node-file.js";
 /** Extensions treated as source code. */
@@ -45,10 +44,7 @@ function resolveOnlyDirs(outDir, explicit) {
  * disagree about what "current" means under a whitelist.
  */
 export function listContextFiles(root, outDir, exts, explicitOnlyDirs) {
-    const walked = walkDir(root, readIncludeDirs(root), {
-        followSubmodules: readFollowSubmodules(root),
-        followNestedRepos: readFollowNestedRepos(root),
-    })
+    const walked = walkRepo(root)
         .filter((f) => exts.some((e) => f.toLowerCase().endsWith(e)))
         .filter((f) => {
             const rel = relative(outDir, f);

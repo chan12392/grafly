@@ -5,6 +5,7 @@ import { spawnSync } from "../util/subprocess.js";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { materialKind, MAX_MATERIAL_BYTES } from "./material-types.js";
+import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs } from "../util/state.js";
 /** Directories that are dependency/build output, never source. */
 export const SKIP_DIRS = new Set([
     "node_modules",
@@ -128,6 +129,15 @@ export function walkDir(dir, includes, opts = {}) {
     const root = canonicalWalkRoot(requested);
     const files = gitVisibleFiles(root, includes, opts) ?? walkFilesystem(root, includes);
     return remapWalkPaths(requested, root, files);
+}
+/** {@link walkDir} with the repository's persisted directory and submodule choices:
+ * the one enumeration build, freshness probe and scope discovery all read. */
+export function walkRepo(root) {
+    const abs = resolve(root);
+    return walkDir(abs, readIncludeDirs(abs), {
+        followSubmodules: readFollowSubmodules(abs),
+        followNestedRepos: readFollowNestedRepos(abs),
+    });
 }
 /** Git's canonical working-tree file set, relative to `dir`. Tracked files are
  * deliberately included even when a later ignore rule matches them; `.gitignore`
