@@ -296,11 +296,15 @@ export async function buildGraph(dir, opts = {}) {
     writeFingerprint(outDir, entries, opts.onlyDirs, extensions);
     // Only a previously connected local backend receives this derived index.
     // Failed sync leaves its old generation stale; queries use local retrieval.
-    try {
-        await syncXerj(root, outDir);
-    }
-    catch (err) {
-        errors.push(`xerj: ${err instanceof Error ? err.message : String(err)}`);
+    // The query path (`graphOnly`, run after every edit) defers it: `ask` re-syncs
+    // a stale generation itself, so edits between asks skip a full re-index each.
+    if (!opts.graphOnly) {
+        try {
+            await syncXerj(root, outDir);
+        }
+        catch (err) {
+            errors.push(`xerj: ${err instanceof Error ? err.message : String(err)}`);
+        }
     }
     // Tier-2 passive surface: project the nodes into per-file markdown cards, and
     // refresh the INDEX roster. Pure projection — no LLM, no network.
