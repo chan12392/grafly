@@ -7,9 +7,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import background from '../util/background.cjs';
 import { fileURLToPath } from 'node:url';
 import { acquireLockIn, releaseLockIn } from '../util/state.js';
-import { contextDirFor } from '../context/node-file.js';
-import { readFingerprint } from '../graph/fingerprint.js';
-import { migrateIndex } from '../context/migrate-index.js';
 import { preferredLocalModel } from '../ai/providers.js';
 import { agentContext, AgentChatModel } from '../ai/llm/agent.js';
 
@@ -109,6 +106,8 @@ async function localModel(c) {
 }
 /** Existing cached builders, with the concurrency limit applied to BOTH passes. */
 export async function buildDeepProject(root, c, progress = () => {}) {
+    // Imported here so the per-prompt scheduleAutoDeep path stays cheap.
+    const [{ migrateIndex }, { contextDirFor }, { readFingerprint }] = await Promise.all([import('../context/migrate-index.js'), import('../context/node-file.js'), import('../graph/fingerprint.js')]);
     migrateIndex(root);
     const [{ Grafly }, { buildContext, listContextFiles, CODE_EXTENSIONS }, { buildGraph }] = await Promise.all([
         import('../engine.js'), import('../context/build.js'), import('../graph/build.js'),
