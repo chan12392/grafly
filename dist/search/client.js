@@ -24,10 +24,10 @@ function state() {
     try { return JSON.parse(readFileSync(join(searchHome(), "state.json"), "utf8")); }
     catch { return null; }
 }
-export function serviceRequest(request, timeout = request.action === "search" ? 0 : 30000, saved = state()) {
+export function serviceRequest(request, timeout = request.action === "search" ? 0 : 30000, saved = state(), signal) {
     if (!saved || (request.action === "search" && saved.packageRoot !== packageRoot)) return Promise.resolve(null);
     return new Promise((done) => {
-        const socket = connect(searchEndpoint());
+        const socket = connect({ path: searchEndpoint(), signal });
         let data = "", settled = false, dispatched = false;
         const finish = (value) => {
             if (settled) return;
@@ -82,27 +82,36 @@ export function restartStaleResident() {
     child.unref();
     return true;
 }
-export async function tryResidentSearch(argv, { restart = restartStaleResident } = {}) {
-    if (process.env.GRAFLY_NO_DAEMON === "1" || !argv.some((a) => residentCommands.includes(a))) return false;
+export async function residentSearchResponse(argv, { cwd, deadline = Infinity, restart = restartStaleResident } = {}) {
+    if (process.env.GRAFLY_NO_DAEMON === "1" || !argv.some((a) => residentCommands.includes(a))) return null;
     const saved = state();
-    if (!saved || saved.packageRoot !== packageRoot) return false;
-    const request = await parseResidentRequest(argv);
-    if (!request) return false;
+    if (!saved || saved.packageRoot !== packageRoot) return null;
+    const request = await parseResidentRequest(argv, cwd);
+    if (!request) return null;
     // A resident keeps the modules it loaded at startup; never let it answer with old code.
     if (saved.code !== codeStamp()) {
         restart();
-        return false;
+        return null;
     }
     // Old services cannot accept a newly routed mutating command. Fall back
     // before delivery, rather than guessing after an interrupted build.
-    if (["build", "callers"].includes(request.command) && !saved.commands?.includes(request.command)) return false;
+    if (["build", "callers"].includes(request.command) && !saved.commands?.includes(request.command)) return null;
     // An older service ignores read-only and would refresh the graph; answer locally instead.
-    if ((request.opts?.readOnly || process.env.GRAFLY_READONLY === "1") && !saved.features?.includes("read-only")) return false;
+    if ((request.opts?.readOnly || process.env.GRAFLY_READONLY === "1") && !saved.features?.includes("read-only")) return null;
     // A read-only build is refused by the local CLI; never hand it to a service that might run it.
-    if (request.command === "build" && (process.env.GRAFLY_READONLY === "1" || argv.includes("--read-only"))) return false;
+    if (request.command === "build" && (process.env.GRAFLY_READONLY === "1" || argv.includes("--read-only"))) return null;
     request.env = Object.fromEntries(Object.entries(process.env).filter(([key]) => requestEnv.test(key)));
-    const response = await serviceRequest({ action: "search", ...request }, 0, saved);
-    if (!response || !Number.isInteger(response.exitCode) || typeof response.stdout !== "string" || typeof response.stderr !== "string") return false;
+    if (request.opts?.readOnly) request.env.GRAFLY_READONLY = "1";
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) return null;
+    const signal = Number.isFinite(remaining) ? AbortSignal.timeout(remaining) : undefined;
+    const response = await serviceRequest({ action: "search", ...request }, 0, saved, signal);
+    if (!response || !Number.isInteger(response.exitCode) || typeof response.stdout !== "string" || typeof response.stderr !== "string") return null;
+    return response;
+}
+export async function tryResidentSearch(argv, options) {
+    const response = await residentSearchResponse(argv, options);
+    if (!response) return false;
     process.stdout.write(response.stdout);
     process.stderr.write(response.stderr);
     process.exitCode = response.exitCode;
