@@ -109,6 +109,7 @@
     "tree-sitter-swift@0.7.1": true
   },
   "overrides": {
+    "tar": "^8.1.5",
     "tree-sitter-swift": {
       "tree-sitter": "$tree-sitter"
     }
