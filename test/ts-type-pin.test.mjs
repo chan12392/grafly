@@ -28,3 +28,14 @@ test("named node classes answer .type without the native getter", { skip: !nativ
     const out = extractFile("a.py", "def f(x):\n    return g(x)\n", "python");
     assert.ok(out.nodes.some(n => n.label === "f" || String(n.id).endsWith("f")));
 });
+
+test("named node classes reuse their child list across walks", { skip: !nativeReady("python") }, () => {
+    const Parser = require("tree-sitter");
+    const parser = new Parser();
+    parser.setLanguage(require("tree-sitter-python"));
+    const root = parser.parse("def f(x):\n    return g(x)\n").rootNode;
+    const fn = root.namedChildren[0];
+    assert.equal(fn.type, "function_definition");
+    assert.equal(fn.namedChildren, fn.namedChildren);
+    assert.deepEqual(fn.namedChildren.map(c => c.type), ["identifier", "parameters", "block"]);
+});
