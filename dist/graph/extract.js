@@ -250,11 +250,34 @@ export function nativeReady(lang) {
         try {
             const grammar = GRAMMARS[lang]();
             parser.setLanguage(grammar);
+            pinNodeTypes(grammar);
             grammars.set(lang, grammar);
         }
         catch { grammars.set(lang, null); }
     }
     return grammars.get(lang) != null;
+}
+/** node-tree-sitter 0.21 means to give each named node class a constant
+ * `type`, but assigns it over SyntaxNode's getter, which silently fails, so
+ * every `.type` read crosses into native code. The library names each class
+ * after its node type (`function_definition` → FunctionDefinitionNode), so
+ * map the names back and pin them before any tree is walked. A name two types
+ * share is left to the native getter. */
+function pinNodeTypes(grammar) {
+    const base = require("tree-sitter").SyntaxNode;
+    const byClass = new Map();
+    for (const { type, named } of grammar.nodeTypeInfo ?? []) {
+        if (!named)
+            continue;
+        const name = type.replace(/_(\w)/g, (_, c) => c.toUpperCase());
+        const key = name[0].toUpperCase() + name.slice(1) + "Node";
+        byClass.set(key, byClass.has(key) && byClass.get(key) !== type ? null : type);
+    }
+    for (const cls of grammar.nodeSubclasses ?? []) {
+        const type = cls && cls !== base && !Object.hasOwn(cls.prototype, "type") ? byClass.get(cls.name) : null;
+        if (type)
+            Object.defineProperty(cls.prototype, "type", { value: type, configurable: true });
+    }
 }
 export function missingNativePackages(langs) {
     if (coreUnavailable)
