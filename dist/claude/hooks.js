@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-import { join, basename, isAbsolute } from 'node:path';
+import { join, basename, isAbsolute, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { readWiring } from './stats.js';
 import { formatBlastRadius, incomingEdges, relevantRetrieval, formatOrientation } from './format.js';
@@ -159,6 +159,21 @@ function graftJson(dir, args, timeout = CHILD_TIMEOUT_MS) {
         }
         return null;
     }
+}
+async function promptAsk(dir, args) {
+    const timeout = promptAskTimeout(dir);
+    if ((process.env.GRAFLY_TEST_CLI ?? process.env.GRAFT_TEST_CLI) !== undefined)
+        return graftJson(dir, args, timeout);
+    const deadline = performance.now() + timeout;
+    try {
+        const { residentSearchResponse } = await import('../search/client.js');
+        const response = await residentSearchResponse(args, { cwd: resolve(dir), deadline });
+        if (response?.exitCode === 0)
+            return JSON.parse(response.stdout);
+    }
+    catch { /* IPC or invalid JSON: let the CLI use the remaining budget. */ }
+    const remaining = Math.floor(deadline - performance.now());
+    return remaining > 0 ? graftJson(dir, args, remaining) : null;
 }
 function checkStaleCount(dir) {
     const r = graftJson(dir, withContextDirArg(dir, ['check', '.', '--json']), postEditCheckTimeout(dir));
@@ -515,7 +530,7 @@ export async function main(event, { autoDeepScheduled = false } = {}) {
         const scopeHint = definitionFileSymbol(prompt) ? null : lastFileScopeHint(dir, readStats(dir)?.lastFile);
         if (scopeHint)
             askArgs.push('--in', scopeHint);
-        const ask = graftJson(dir, askArgs, promptAskTimeout(dir));
+        const ask = await promptAsk(dir, askArgs);
         if (!ask) {
             if (hint)
                 emit('UserPromptSubmit', hint);
