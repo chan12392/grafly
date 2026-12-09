@@ -1,15 +1,12 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-import { join, basename, isAbsolute } from 'node:path';
+import { join, basename, isAbsolute, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { readWiring } from './stats.js';
 import { formatBlastRadius, incomingEdges, relevantRetrieval, formatOrientation } from './format.js';
-import { indexFreshness, staleBanner } from '../context/check.js';
 import { patchStats, readStats, acquireLock, readSession, writeSession, resolveContextDir } from './state.js';
 import { graftCliPath, claudeScriptPath } from './paths.js';
-import { runUpkeep } from '../upkeep-run.js';
-import { flushClosedSessions, summarizeSession } from '../telemetry/sessions.js';
 import { hasSavingsTally, stopTurn } from './tally.js';
 import { scopeOf, scopesOfGraph } from '../graph/scopes.js';
 import { hasGraflyIndex } from '../graph/root.js';
@@ -163,10 +160,37 @@ function graftJson(dir, args, timeout = CHILD_TIMEOUT_MS) {
         return null;
     }
 }
-function checkStaleCount(dir) {
-    const r = graftJson(dir, withContextDirArg(dir, ['check', '.', '--json']), postEditCheckTimeout(dir));
-    const g = r?.graph ?? {};
-    return (g.changed?.length ?? 0) + (g.added?.length ?? 0) + (g.removed?.length ?? 0);
+async function promptAsk(dir, args) {
+    const timeout = promptAskTimeout(dir);
+    if ((process.env.GRAFLY_TEST_CLI ?? process.env.GRAFT_TEST_CLI) !== undefined)
+        return graftJson(dir, args, timeout);
+    const deadline = performance.now() + timeout;
+    try {
+        const { residentSearchResponse } = await import('../search/client.js');
+        const response = await residentSearchResponse(args, { cwd: resolve(dir), deadline });
+        if (response?.exitCode === 0)
+            return JSON.parse(response.stdout);
+    }
+    catch { /* IPC or invalid JSON: let the CLI use the remaining budget. */ }
+    const remaining = Math.floor(deadline - performance.now());
+    return remaining > 0 ? graftJson(dir, args, remaining) : null;
+}
+/**
+ * Source files that drifted since the last build, for the statusline's "N stale".
+ * A stat probe against the build fingerprint (only suspect files are re-hashed)
+ * replaces a `grafly check` child that re-extracted every file: 3s here and past
+ * the hook budget on larger repos, on every edit. No fingerprint means unknown,
+ * reported as 0 so the statusline shows a plain "stale".
+ */
+async function checkStaleCount(dir) {
+    try {
+        const { probeDrift, driftCount } = await import('../graph/fingerprint.js');
+        const drift = probeDrift(dir, resolveContextDir(dir));
+        return drift ? driftCount(drift) : 0;
+    }
+    catch {
+        return 0;
+    }
 }
 function emit(eventName, additionalContext) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: eventName, additionalContext } }));
@@ -244,7 +268,7 @@ async function handlePostEdit(input, dir) {
     const file = editedFilePath(input, dir);
     if (!file || underGraft(dir, file))
         return;
-    patchStats(dir, { dirty: true, staleCount: checkStaleCount(dir), lastFile: basename(file) });
+    patchStats(dir, { dirty: true, staleCount: await checkStaleCount(dir), lastFile: basename(file) });
     const w = readWiring(dir);
     if (w) {
         const br = formatBlastRadius(w, file);
@@ -437,9 +461,13 @@ export async function main(event, { autoDeepScheduled = false } = {}) {
         // an older graft, and pick up any cached "newer version on npm" answer.
         // background:false — a hook must never touch the network; the CLI
         // fills that cache, this only reads it.
+        // Session start is the only event that needs upkeep and freshness; loading them here keeps
+        // the per-tool-call events (tool-savings, post-edit) from paying for their imports.
+        const { runUpkeep } = await import('../upkeep-run.js');
         const upkeep = runUpkeep(dir, undefined, { background: false }).lines;
         // Roll up any session that ended since we were last here. Queue-only — the
         // hook still touches no network; the CLI sends it later.
+        const { flushClosedSessions } = await import('../telemetry/sessions.js');
         flushClosedSessions(dir);
         // INDEX.md's presence is the "indexed here" signal; its content no
         // longer ships — the orientation is one stable line (format.js), so a
@@ -447,6 +475,7 @@ export async function main(event, { autoDeepScheduled = false } = {}) {
         // folder still gets any upkeep nudge on its own.
         const contextDir = resolveContextDir(dir);
         if (existsSync(join(contextDir, 'INDEX.md'))) {
+            const { indexFreshness, staleBanner } = await import('../context/check.js');
             const orientation = formatOrientation(staleBanner(indexFreshness(dir, { contextDir })) ?? undefined);
             const context = upkeep.length ? `${upkeep.join('\n')}\n\n${orientation}` : orientation;
             if (startup.claimStartup(contextDir, input, context)) emit('SessionStart', context);
@@ -476,6 +505,7 @@ export async function main(event, { autoDeepScheduled = false } = {}) {
     // skip it). Attributed to Cursor. The idle sweep stays on Claude's
     // session-start, whose Stop fires per turn and so has no real end signal.
     if (event === 'cursor-session-end') {
+        const { summarizeSession } = await import('../telemetry/sessions.js');
         summarizeSession(dir, cursorSessionId(input), { host: 'cursor' });
         return;
     }
@@ -512,7 +542,7 @@ export async function main(event, { autoDeepScheduled = false } = {}) {
         const scopeHint = definitionFileSymbol(prompt) ? null : lastFileScopeHint(dir, readStats(dir)?.lastFile);
         if (scopeHint)
             askArgs.push('--in', scopeHint);
-        const ask = graftJson(dir, askArgs, promptAskTimeout(dir));
+        const ask = await promptAsk(dir, askArgs);
         if (!ask) {
             if (hint)
                 emit('UserPromptSubmit', hint);

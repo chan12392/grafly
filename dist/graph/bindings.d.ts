@@ -50,6 +50,9 @@ export declare function rDefName(node: Parser.SyntaxNode): string | null;
 /** The receiver parameter's own variable name for a Go method (`func (w *Worker) …`
  * → `w`). Null if it can't be read. */
 export declare function goReceiverVarOf(node: Parser.SyntaxNode): string | null;
+/** The receiver's base type name for a Go method, unwrapping a pointer receiver
+ * (`func (w *Worker) …` → `Worker`). Null if it can't be read. */
+export declare function goReceiverTypeOf(node: Parser.SyntaxNode): string | null;
 /** Resolves a call site's receiver text (from `calleeName`) to a bound type
  * name, given the enclosing walk state. `self`/`cls`/`this`/the Go receiver
  * var resolve directly to the enclosing class; `super` — R6's `super$` and

@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import childProcess from 'node:child_process';
+import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
+import { once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../dist/claude/hooks.js';
 import { readSession, writeSession } from '../dist/claude/state.js';
-import { tryResidentSearch } from '../dist/search/client.js';
+import { packageRoot, searchEndpoint, tryResidentSearch } from '../dist/search/client.js';
+import { codeStamp } from '../dist/util/code-stamp.js';
 import { skillTemplate } from '../dist/claude/skill-template.js';
 import background from '../dist/util/background.cjs';
 
@@ -99,4 +104,55 @@ test('non-search commands skip resident discovery', async t => {
     try { assert.equal(await tryResidentSearch(['doctor']), false); }
     finally { mock.mock.restore(); syncBuiltinESMExports(); }
     assert.ok(!paths.includes(join(root, 'state.json')));
+});
+
+test('prompt retrieval injects the same context from the CLI and the resident', async t => {
+    const root = setup(t);
+    process.env.GRAFLY_SEARCH_HOME = root;
+    const prompt = 'Inspect loadGraph() in read-only mode';
+    process.env.GRAFLY_TEST_STDIN = JSON.stringify({ cwd: root, prompt });
+    const answer = JSON.stringify({ hits: [{ title: 'loadGraph', pointer: 'src/graph.js:L1-L3' }] });
+    const child = t.mock.method(childProcess, 'execFileSync', () => answer);
+    syncBuiltinESMExports();
+    t.after(() => { child.mock.restore(); syncBuiltinESMExports(); });
+    const output = [];
+    const write = process.stdout.write.bind(process.stdout);
+    t.mock.method(process.stdout, 'write', (s, ...rest) => {
+        if (typeof s !== 'string' || !s.startsWith('{')) return write(s, ...rest);
+        output.push(s);
+        return true;
+    });
+
+    await t.test('without resident state it calls the CLI in the project directory', async () => {
+        await main('prompt');
+        assert.equal(child.mock.callCount(), 1);
+        const [node, [entry, ...args], opts] = child.mock.calls[0].arguments;
+        assert.equal(node, process.execPath);
+        assert.equal(entry, join(packageRoot, 'dist/entry.js'));
+        assert.deepEqual(args, ['ask', prompt, '.', '--json', '-n', '3', '--read-only']);
+        assert.equal(opts.cwd, root);
+        assert.match(JSON.parse(output[0]).hookSpecificOutput.additionalContext, /src\/graph\.js:L1-L3/);
+    });
+
+    await t.test('a compatible resident answers in the hook without a CLI child', async t => {
+        let request;
+        const server = createServer(socket => {
+            createInterface({ input: socket }).once('line', line => {
+                request = JSON.parse(line);
+                socket.end(JSON.stringify({ stdout: answer, stderr: 'resident diagnostic', exitCode: 0 }) + '\n');
+            });
+        });
+        server.listen(searchEndpoint());
+        t.after(() => server.close());
+        await once(server, 'listening');
+        fs.writeFileSync(join(root, 'state.json'), JSON.stringify({ packageRoot, code: codeStamp(), token: 'test', features: ['read-only'] }));
+        await main('prompt');
+        assert.equal(child.mock.callCount(), 1);
+        assert.equal(request.cwd, root);
+        assert.equal(request.query, prompt);
+        assert.equal(request.opts.limit, '3');
+        assert.equal(request.opts.json, true);
+        assert.equal(request.env.GRAFLY_READONLY, '1');
+        assert.deepEqual(output, [output[0], output[0]]);
+    });
 });

@@ -23,9 +23,9 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { shouldSkipDir, walkDir } from "../ingest/fs.js";
+import { shouldSkipDir, walkRepo } from "../ingest/fs.js";
 import { relPosix } from "../util/paths.js";
-import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs } from "../util/state.js";
+import { readIncludeDirs } from "../util/state.js";
 /** Project-marker files, checked in this order (also the order `markers` is built in). */
 const MARKERS = ["package.json", "go.mod", "pyproject.toml", "setup.py", "Cargo.toml", "composer.json", "pom.xml", "build.gradle", "build.gradle.kts"];
 const CANONICAL_ROOT = [{ prefix: "", label: "", markers: [] }];
@@ -133,10 +133,7 @@ function resolveGlob(dirs, pattern) {
 }
 /** Walk the tree (reusing `walkDir`'s persisted directory and submodule
  * choices) and find project-marker dirs. */
-export function discoverScopes(root, repoFiles = walkDir(root, readIncludeDirs(resolve(root)), {
-    followSubmodules: readFollowSubmodules(resolve(root)),
-    followNestedRepos: readFollowNestedRepos(resolve(root)),
-})) {
+export function discoverScopes(root, repoFiles = walkRepo(root)) {
     const absRoot = resolve(root);
     const dirs = collectDirs(absRoot, repoFiles);
     const markerMap = new Map();

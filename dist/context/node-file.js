@@ -23,8 +23,7 @@
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import matter from "gray-matter";
-import { parseFrontmatter } from "./frontmatter.js";
+import { grayMatter, parseFrontmatter } from "./frontmatter.js";
 import { contentHash, normalizeName } from "../util/id.js";
 import { relPosix, stripTrailingSlashes } from "../util/paths.js";
 // Value-only import of a constant; `write.ts` pulls in nothing from here, so no cycle.
@@ -193,7 +192,7 @@ export function renderNodeFile(node) {
     };
     const body = `${GEN_START}\n${renderGenerated(node)}${GEN_END}\n${node.human}`;
     // gray-matter appends a trailing newline; keep output stable across runs.
-    return matter.stringify(body, data);
+    return grayMatter().stringify(body, data);
 }
 /**
  * Extract the human region (everything after the generated-end marker) from an

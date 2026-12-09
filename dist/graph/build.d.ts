@@ -28,6 +28,8 @@ export interface GraphBuildOptions {
      * the pre-query refresh (`graph/refresh.ts`); an explicit `graft build` never
      * sets it. See the write block in {@link buildGraph} for why the split exists. */
     graphOnly?: boolean;
+    /** A walk of the repo (`walkRepo`) the caller already took; skips the second enumeration. */
+    repoFiles?: string[];
     /** Opt-in compiler-grade edge enrichment via a language server (`graft build
      * --lsp`): adds `lsp_resolved` call edges the AST resolver couldn't (member
      * calls, breadth-tier calls). Off by default — needs a server on PATH and is

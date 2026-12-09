@@ -17,8 +17,7 @@
 import { mkdirSync, writeFileSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { relPosix } from "../util/paths.js";
-import matter from "gray-matter";
-import { parseFrontmatter } from "../context/frontmatter.js";
+import { grayMatter, parseFrontmatter } from "../context/frontmatter.js";
 import { CACHE_DIR, readNodes } from "../context/node-file.js";
 import { GRAPH_DIR } from "./write.js";
 import safePath from "../util/safe-path.cjs";
@@ -313,7 +312,7 @@ export function writeCovers(graph, outDir) {
         // Re-stringify with covers appended last, so re-runs produce a stable diff.
         const { covers: _prev, ...rest } = parsed.data;
         // String input would parse the body again, including an executable second header.
-        writeFileSync(full, matter.stringify({ content: parsed.content }, { ...rest, covers }));
+        writeFileSync(full, grayMatter().stringify({ content: parsed.content }, { ...rest, covers }));
         enriched++;
     }
     return enriched;

@@ -289,7 +289,10 @@ export function extractGeneric(rel, source, langName) {
         tree.delete();
     }
 }
-/** Pre-order walk over every named node under `root`. */
+/** Pre-order walk over every named node under `root`. To find one node type,
+ * `root.descendantsOfType(type)` returns the same nodes in the same (document)
+ * order from a single cursor walk inside the wasm module, without creating
+ * a JS node for every other named node. */
 function visitAll(root, fn) {
     const visit = (n) => {
         fn(n);
@@ -334,13 +337,11 @@ function phpUseNames(text) {
  * `super::`, `self::`, external crates, and globs are skipped — resolve.ts settles the
  * path against the file's crate root, and drops it when it can't. */
 function extractUses(root, rel, rawEdges) {
-    visitAll(root, (n) => {
-        if (n.type === "use_declaration") {
-            const spec = rustUseModule(n.text);
-            if (spec !== null)
-                rawEdges.push({ source: rel, relation: "imports", specifier: spec ? `crate/${spec}` : "crate", file: rel });
-        }
-    });
+    for (const n of root.descendantsOfType("use_declaration")) {
+        const spec = rustUseModule(n.text);
+        if (spec !== null)
+            rawEdges.push({ source: rel, relation: "imports", specifier: spec ? `crate/${spec}` : "crate", file: rel });
+    }
 }
 /** The crate-relative path a Rust `use crate::…` names (`::`→`/`), or null when it is not
  * an in-crate import. The FULL path is returned — including any trailing item segment —
@@ -456,9 +457,7 @@ function rustBindings(root) {
             out.push({ segs: [...prefix, ...segs] });
         return out;
     };
-    visitAll(root, (n) => {
-        if (n.type !== "use_declaration")
-            return;
+    for (const n of root.descendantsOfType("use_declaration")) {
         const arg = n.namedChildren.find((c) => c.type !== "visibility_modifier" && c.type !== "attribute_item");
         for (const it of items(arg, [], [])) {
             const segs = it.segs;
@@ -468,7 +467,7 @@ function rustBindings(root) {
             const local = it.alias ?? name;
             bindings.set(local, { name, specifier: `crate/${segs.slice(1).join("/")}` });
         }
-    });
+    }
     return { bindings, specs: new Set() }; // extractUses already emits module imports
 }
 function rustQualifier(nameNode) {

@@ -9,35 +9,12 @@ import { exitCommand } from "./util/cli-exit.js";
 import { join, relative, resolve } from "node:path";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { resolveConfig, ambientLlmConfig } from "./ai/providers.js";
-import { buildGraphIfMissing, runInit } from "./claude/init.js";
-import { statuslineWanted } from "./claude/settings-merge.js";
-import { runHostsInit } from "./hosts/init.js";
 import { hostIds } from "./hosts/registry.js";
-import { brainStatus } from "./brain/connect.js";
-import { configureLocalBrain, localBrainState, mineLocalBrain, scheduleLocalBrain } from "./brain/local.js";
-import { anchoredRules } from "./brain/attach.js";
-import { buildLocalDigest } from "./brain/push.js";
-import { addRules, rewriteBrainSections } from "./brain/note.js";
-import { contextDirFor } from "./context/node-file.js";
-import { loadGraphCached } from "./graph/load.js";
-import { isWorkspaceBuildRoot, readWorkspace } from "./graph/workspace.js";
 import { nearestGraflyRoot } from "./graph/root.js";
-import { discoverWorkspaceChildren } from "./graph/scopes.js";
-import { formatInitEpilogue } from "./cli-epilogue.js";
-import { planInit, selectedWrites } from "./hosts/plan.js";
-import { planRetract, runRetract, changed } from "./hosts/retract.js";
-import { formatNonInteractiveHelp, formatPlan, runPicker } from "./cli-picker.js";
 import { homedir } from "node:os";
-import { spawnSync } from "./util/subprocess.js";
 import { formatUpgradeReport, formatVersionReport, getNpmViewVersion, readCurrentVersion, runUpgrade } from "./cli-meta.js";
-import { patchBuildConfig } from "./util/state.js";
-import { normalizePathPrefix } from "./util/paths.js";
 import { searchCommands, buildCommand, callersCommand, cliOptions } from "./search/commands.js";
-import { latestSession, formatSessionStats, sessionInputRate } from "./claude/session-metrics.js";
-import { setInputRate } from "./context/savings.js";
-import { formatUpdateNudge, maybeRefreshInBackground, readUpdateCache, refreshUpdateCache, writeStamp } from "./upkeep.js";
-import { errorCode, filesBucket, durationBucket, formatDebug, formatStatus, firstRunNotice, isTrackedCommand, langsValue, offReason, maybeFlushInBackground, patchState, runFlush, track, trackFirstRunIfNew, } from "./telemetry/index.js";
+import { isTrackedCommand } from "./telemetry/contract.js";
 // Fresh option/telemetry state per invocation; imported modules and graph caches stay resident.
 export function createCli() {
 const program = new Command();
@@ -54,10 +31,12 @@ const currentVersion = readCurrentVersion(import.meta.url);
 let queryNote = {};
 /** Record the repo a query ran against, and pass it straight through so call
  *  sites stay one line. */
-function noteQuery(dir) {
+async function noteQuery(dir) {
     queryNote.repo = dir;
     // Every retrieval command funnels through here, which makes it the one place
     // that can price this session's tokens before a formatter needs the number.
+    const { sessionInputRate } = await import("./claude/session-metrics.js");
+    const { setInputRate } = await import("./context/savings.js");
     setInputRate(sessionInputRate(dir));
     return dir;
 }
@@ -153,6 +132,15 @@ function queryRoot(dir) {
         console.error(`[grafly] no .grafly/ here — answering from ${root}/.grafly`);
     return root;
 }
+async function workspaceFor(root) {
+    const { readWorkspace } = await import("./graph/workspace.js");
+    return readWorkspace(root, program.opts().dir);
+}
+async function queryGraph(root) {
+    const { contextDirFor } = await import("./context/node-file.js");
+    const { loadGraphCached } = await import("./graph/load.js");
+    return loadGraphCached(contextDirFor(root, program.opts().dir));
+}
 /**
  * Bring the graph up to date with the working tree before a query answers from it
  * (see `graph/refresh.ts`). Cheap when nothing
@@ -166,7 +154,7 @@ async function refreshBefore(dir, opts) {
     const { ensureFreshChildren, ensureFreshGraph, refreshNote } = await import("./graph/refresh.js");
     const globalDir = program.opts().dir;
     const root = resolve(dir);
-    const ws = readWorkspace(root, globalDir);
+    const ws = await workspaceFor(root);
     const r = ws
         ? await ensureFreshChildren(root, ws.children, { contextDir: globalDir })
         : await ensureFreshGraph(root, { contextDir: globalDir });
@@ -213,7 +201,7 @@ function writesUnderReadOnly(action) {
     return READ_ONLY_WRITERS.has(name);
 }
 const readOnlyMode = () => program.opts().readOnly === true || process.env.GRAFLY_READONLY === "1";
-program.hook("preAction", (_parent, action) => {
+program.hook("preAction", async (_parent, action) => {
     if (readOnlyMode() && writesUnderReadOnly(action)) {
         const name = action.parent && action.parent !== program ? `${action.parent.name()} ${action.name()}` : action.name();
         console.error(`✗ grafly ${name} writes files; refused under --read-only (GRAFLY_READONLY=1).`);
@@ -221,6 +209,7 @@ program.hook("preAction", (_parent, action) => {
     }
     if (UPKEEP_SKIP.has(action.name()))
         return;
+    const { formatUpdateNudge, maybeRefreshInBackground, readUpdateCache } = await import("./update-check.js");
     maybeRefreshInBackground();
     const nudge = formatUpdateNudge(currentVersion, readUpdateCache()?.latest);
     if (nudge)
@@ -228,6 +217,7 @@ program.hook("preAction", (_parent, action) => {
     // Telemetry, in the order a user should experience it: disclose first, then
     // record, then (at most once a day, detached) send. Every step is a no-op in a
     // fork, in CI, under DO_NOT_TRACK, or after `grafly telemetry disable`.
+    const { firstRunNotice, trackFirstRunIfNew, maybeFlushInBackground } = await import("./telemetry/index.js");
     const notice = firstRunNotice();
     if (notice)
         console.error(notice);
@@ -240,11 +230,15 @@ program.hook("preAction", (_parent, action) => {
  * `process.exit` never reaches here and is simply not counted — under-reporting
  * is the right failure mode for a metric.
  */
-program.hook("postAction", (_parent, action) => {
+program.hook("postAction", async (_parent, action) => {
     const name = action.name();
-    if (!readOnlyMode() && queryNote.repo) scheduleLocalBrain(queryNote.repo);
+    if (!readOnlyMode() && queryNote.repo) {
+        const { scheduleLocalBrain } = await import("./brain/local.js");
+        scheduleLocalBrain(queryNote.repo);
+    }
     if (!isTrackedCommand(name))
         return;
+    const { track } = await import("./telemetry/index.js");
     track("query", { command: name, surface: "cli", hit: queryNote.hit }, { repo: queryNote.repo });
 });
 // Hidden from --help: only ever spawned detached by maybeRefreshInBackground.
@@ -254,6 +248,7 @@ program
     .argument("[dir]", "target repo directory", ".")
     .option("--job <id>", "scheduled job identity")
     .action(async (dir, opts) => {
+        const { mineLocalBrain } = await import("./brain/local.js");
         const result = await mineLocalBrain(resolve(dir), { background: true, jobId: opts.job });
         console.log(JSON.stringify(result));
         process.exitCode = result.exitCode ?? 0;
@@ -261,7 +256,8 @@ program
 program
     .command("_update-check", { hidden: true })
     .description("internal: refresh the cached latest-version answer")
-    .action(() => {
+    .action(async () => {
+    const { refreshUpdateCache } = await import("./update-check.js");
     refreshUpdateCache();
 });
 // Hidden for the same reason as _update-check: only ever spawned detached, by
@@ -270,13 +266,15 @@ program
     .command("_telemetry-flush", { hidden: true })
     .description("internal: POST the queued anonymous usage events")
     .action(async () => {
+    const { runFlush } = await import("./telemetry/index.js");
     await runFlush();
 });
 program
     .command("telemetry")
     .description("Show, inspect, or turn off the anonymous usage stats (see TELEMETRY.md)")
     .argument("[action]", "status (default) | enable | disable | debug", "status")
-    .action((action) => {
+    .action(async (action) => {
+    const { formatStatus, patchState, formatDebug } = await import("./telemetry/index.js");
     switch (action) {
         case "status":
             console.log(formatStatus());
@@ -349,6 +347,10 @@ program
 buildCommand(program)
     .action(async (dir, opts, command) => {
     const buildStartedAt = Date.now();
+    const { resolveConfig, ambientLlmConfig } = await import("./ai/providers.js");
+    const { patchBuildConfig } = await import("./util/state.js");
+    const { normalizePathPrefix } = await import("./util/paths.js");
+    const { errorCode, filesBucket, durationBucket, langsValue, track } = await import("./telemetry/index.js");
     if (opts.gitignore === false)
         process.env.GRAFLY_NO_GITIGNORE = "1";
     if (opts.ignore === false)
@@ -442,6 +444,7 @@ buildCommand(program)
     // Workspace parent: build each child into its OWN .grafly/ + a workspace index.
     const buildRoot = resolve(dir);
     const buildGlobalDir = program.opts().dir;
+    const { isWorkspaceBuildRoot } = await import("./graph/workspace.js");
     if (isWorkspaceBuildRoot(buildRoot, buildGlobalDir)) {
         const { runWorkspaceBuild } = await import("./graph/workspace-cli.js");
         await runWorkspaceBuild(buildRoot, {
@@ -568,7 +571,7 @@ buildCommand(program)
 searchCommands(program, async (command, query, dirArg, opts) => {
     const { executeSearch } = await import("./search/request.js");
     const r = await executeSearch({ command, query, dir: dirArg, opts: { ...opts, contextDir: program.opts().dir } });
-    noteQuery(r.root);
+    await noteQuery(r.root);
     if (r.hit !== undefined) noteHit(r.hit);
     process.stdout.write(r.stdout);
     process.stderr.write(r.stderr);
@@ -593,11 +596,12 @@ for (const action of ["connect", "sync", "status", "disconnect"]) {
     cmd.argument(...DIR_ARG).action(async (...args) => {
         const dirArg = args[action === "connect" ? 1 : 0];
         const dir = queryRoot(dirArg);
+        const { contextDirFor } = await import("./context/node-file.js");
         const outDir = contextDirFor(dir, program.opts().dir);
         const { syncXerj, xerjStatus, disconnectXerj } = await import("./search/xerj.js");
         try {
             if (action === "connect" || action === "sync") {
-                if (readWorkspace(dir, program.opts().dir))
+                if (await workspaceFor(dir))
                     throw new Error("Connect XERJ at each indexed workspace child; the parent federates their results");
                 const state = await syncXerj(dir, outDir, action === "connect" ? args[0] : undefined);
                 if (!state) throw new Error("No XERJ backend connected; use grafly xerj connect <url>");
@@ -623,7 +627,7 @@ program
     .option("--json", "output the result as JSON")
     .option(...NO_REFRESH_FLAG)
     .action(async (file, dirArg, opts) => {
-    const dir = noteQuery(queryRoot(dirArg));
+    const dir = await noteQuery(queryRoot(dirArg));
     await refreshBefore(dir, opts);
     const { skeleton, formatSkeleton } = await import("./ask/ask.js");
     const globalOpts = program.opts();
@@ -641,9 +645,9 @@ program
     .option("--json", "output the drift as JSON")
     .action(async (dirArg, opts) => {
     await warnUnsupportedExtensions(opts.extensions);
-    const dir = noteQuery(queryRoot(dirArg));
+    const dir = await noteQuery(queryRoot(dirArg));
     const checkGlobalDir = program.opts().dir;
-    if (readWorkspace(dir, checkGlobalDir)) {
+    if (await workspaceFor(dir)) {
         const { runWorkspaceCheck } = await import("./graph/workspace-cli.js");
         await runWorkspaceCheck(dir, checkGlobalDir);
         return;
@@ -685,6 +689,7 @@ program
     .action(async (dirArg, opts) => {
     // Session counters and the repository's rotating tool-output log have different windows.
     const dir = queryRoot(dirArg);
+    const { latestSession, formatSessionStats } = await import("./claude/session-metrics.js");
     const s = latestSession(dir);
     const { retrievalStats } = await import("./tool-output/metrics.js");
     const toolOutput = retrievalStats(dir);
@@ -701,10 +706,10 @@ program
 });
 callersCommand(program)
     .action(async (symbol, dirArg, opts) => {
-    const dir = noteQuery(queryRoot(dirArg));
+    const dir = await noteQuery(queryRoot(dirArg));
     await refreshBefore(dir, opts);
     const globalOpts = program.opts();
-    if (readWorkspace(dir, globalOpts.dir)) {
+    if (await workspaceFor(dir)) {
         const { runWorkspaceCallers } = await import("./graph/workspace-cli.js");
         runWorkspaceCallers(dir, globalOpts.dir, symbol, {
             direction: opts.direction,
@@ -740,7 +745,7 @@ program
     .option("--pr-author <who...>", "GitHub login, git name or email of the PR author, so they are left out of their own suggestions")
     .option(...NO_REFRESH_FLAG)
     .action(async (dirArg, opts) => {
-    const dir = noteQuery(queryRoot(dirArg));
+    const dir = await noteQuery(queryRoot(dirArg));
     await refreshBefore(dir, opts);
     const { runBlastCommand } = await import("./blast/blast-cli.js");
     await runBlastCommand(dir, {
@@ -761,7 +766,7 @@ program
     .option("--json", "output as JSON")
     .option(...NO_REFRESH_FLAG)
     .action(async (dirArg, opts) => {
-    const dir = noteQuery(queryRoot(dirArg));
+    const dir = await noteQuery(queryRoot(dirArg));
     const root = resolve(dir);
     const globalOpts = program.opts();
     let maxDirsW;
@@ -774,14 +779,13 @@ program
         maxDirsW = n;
     }
     await refreshBefore(dir, opts); // after arg validation: a bad flag shouldn't cost a rebuild
-    if (!opts.json && readWorkspace(root, globalOpts.dir)) {
+    if (!opts.json && await workspaceFor(root)) {
         const { runWorkspaceMap } = await import("./graph/workspace-cli.js");
         runWorkspaceMap(root, globalOpts.dir, { maxDirs: maxDirsW });
         return;
     }
     const { buildRepoMap, formatRepoMap } = await import("./graph/map.js");
-    const contextDir = contextDirFor(root, globalOpts.dir);
-    const graph = loadGraphCached(contextDir);
+    const graph = await queryGraph(root);
     if (!graph) {
         console.error("✗ no graph — run grafly build first");
         exitCommand(1);
@@ -803,6 +807,7 @@ program
     .action(async (jid, expected, dirArg, opts) => {
         const { circuitLogPath } = await import("./graph/traverse-cli.js");
         const { recordLabel } = await import("./circuit/feedback.js");
+        const { contextDirFor } = await import("./context/node-file.js");
         const root = resolve(queryRoot(dirArg));
         console.log(JSON.stringify(recordLabel(circuitLogPath(contextDirFor(root, program.opts().dir)),
             root, jid, expected, opts.evidence), null, 2));
@@ -917,6 +922,9 @@ program
     // guessing (pre-0.8 this silently wired every agent the machine had ever
     // installed — see --yes to get that back).
     const home = homedir();
+    const { planInit } = await import("./hosts/plan.js");
+    const { formatNonInteractiveHelp, formatPlan, runPicker } = await import("./cli-picker.js");
+    const { offReason, patchState, track } = await import("./telemetry/index.js");
     const plan = planInit(repo, { home });
     const detectedIds = plan.filter((p) => p.detected).map((p) => p.id);
     const noAgents = opts.agents === false;
@@ -959,6 +967,8 @@ program
     // opens at a repo root, not at the parent, and reads `.claude/` from there —
     // wiring only the parent leaves each child with no skill or hooks.
     // The parent's own wiring stays (queries there federate across children).
+    const { isWorkspaceBuildRoot } = await import("./graph/workspace.js");
+    const { discoverWorkspaceChildren } = await import("./graph/scopes.js");
     const children = isWorkspaceBuildRoot(repo, program.opts().dir)
         ? discoverWorkspaceChildren(repo)
         : [];
@@ -982,9 +992,11 @@ program
     for (const target of targets) {
         if (target !== repo)
             console.error(`\n— ${relative(repo, target)}/`);
-        wireTarget(target, ids, { home, cliPath, plan, opts, wantClaude });
+        await wireTarget(target, ids, { home, cliPath, plan, opts, wantClaude });
     }
     if (opts.brain === "local") {
+        const { configureLocalBrain, scheduleLocalBrain } = await import("./brain/local.js");
+        const { rewriteBrainSections } = await import("./brain/note.js");
         const result = configureLocalBrain(repo, { background: true, contextDir: program.opts().dir });
         if (result.ruleCount) rewriteBrainSections(repo, home, ids);
         scheduleLocalBrain(repo);
@@ -993,6 +1005,9 @@ program
     // One epilogue for the whole run. A workspace parent holds no nodes of its
     // own, so the totals come from the children — the graph the user actually got.
     const globalDir = program.opts().dir;
+    const { contextDirFor } = await import("./context/node-file.js");
+    const { loadGraphCached } = await import("./graph/load.js");
+    const { formatInitEpilogue } = await import("./cli-epilogue.js");
     const graphs = (children.length ? children.map((c) => join(repo, c)) : [repo])
         .map((d) => loadGraphCached(contextDirFor(d, children.length ? undefined : globalDir)))
         .filter((g) => g !== null);
@@ -1006,7 +1021,11 @@ program
     track("init_completed", { agents: [...ids].sort().join(","), consent: consent === undefined ? "unasked" : String(consent) }, { repo });
 });
 /** One repo's worth of `init` writes — the parent, then each workspace child. */
-function wireTarget(repo, ids, ctx) {
+async function wireTarget(repo, ids, ctx) {
+    const { buildGraphIfMissing, runInit } = await import("./claude/init.js");
+    const { statuslineWanted } = await import("./claude/settings-merge.js");
+    const { runRetract, changed } = await import("./hosts/retract.js");
+    const { writeStamp } = await import("./upkeep.js");
     const { home, cliPath, plan, wantClaude, opts } = ctx;
     const wantStatusline = statuslineWanted({ statusline: opts.statusline });
     // Converge, don't just add. init writes the selected hosts; without this it
@@ -1037,6 +1056,8 @@ function wireTarget(repo, ids, ctx) {
     // list — never by its own detection fallback.
     const others = ids.filter((id) => id !== "claude");
     if (others.length > 0) {
+        const { runHostsInit } = await import("./hosts/init.js");
+        const { selectedWrites } = await import("./hosts/plan.js");
         const r = runHostsInit(repo, {
             agents: others,
             home,
@@ -1070,8 +1091,7 @@ function wireTarget(repo, ids, ctx) {
     }
 }
 /** Group a retraction report by host, so the output reads as "what leaves each agent". */
-function formatRetractions(rs, apply) {
-    const hit = changed(rs);
+function formatRetractions(hit, apply) {
     if (hit.length === 0)
         return "· nothing to remove — no Grafly wiring found here";
     const verb = apply ? "removed" : "would remove";
@@ -1108,20 +1128,21 @@ program
     .option("-y, --yes", "actually remove (without this, prints what it would remove and exits)")
     .option("--keep-cache", "keep .grafly/ and the .gitignore entries — wiring only")
     .option("--no-global", "leave out-of-repo files alone (~/.codex, ~/.gemini)")
-    .action((dir, opts) => {
+    .action(async (dir, opts) => {
+    const { planRetract, runRetract, changed } = await import("./hosts/retract.js");
     const repo = resolve(dir);
     const home = homedir();
     const common = { home, global: opts.global, cache: opts.keepCache ? false : true };
     if (!opts.yes) {
-        console.error(formatRetractions(planRetract(repo, common), false));
+        console.error(formatRetractions(changed(planRetract(repo, common)), false));
         console.error("\nDry run — nothing was touched. Re-run with -y to remove.");
         if (opts.global !== false)
             console.error("Entries marked [machine-wide] affect every project; --no-global skips them.");
         return;
     }
-    const done = runRetract(repo, { ...common, apply: true });
+    const done = changed(runRetract(repo, { ...common, apply: true }));
     console.error(formatRetractions(done, true));
-    const bad = changed(done).filter((r) => r.action === "skipped-unparseable");
+    const bad = done.filter((r) => r.action === "skipped-unparseable");
     console.error(bad.length
         ? `\n⚠ ${bad.length} file(s) could not be parsed and were left as-is — see above.`
         : "\n✓ Grafly fully removed. `grafly init` re-wires from scratch.");
@@ -1133,12 +1154,13 @@ program
     .option("--dry-run", "show what would be removed and rebuilt without changing files")
     .option("--no-build", "rewire Grafly but skip rebuilding the graph")
     .option("--no-global", "leave machine-wide agent configuration untouched")
-    .action((dir, opts) => {
+    .action(async (dir, opts) => {
+    const { planRetract, runRetract, changed } = await import("./hosts/retract.js");
     const repo = resolve(dir);
     const home = homedir();
     const common = { home, global: opts.global, cache: true };
-    const planned = planRetract(repo, common);
-    const blocked = changed(planned).filter((r) => r.action === "skipped-unparseable");
+    const planned = changed(planRetract(repo, common));
+    const blocked = planned.filter((r) => r.action === "skipped-unparseable");
     if (opts.dryRun) {
         console.error(formatRetractions(planned, false));
         console.error("\nWould then run Grafly init for detected agents and " +
@@ -1151,8 +1173,9 @@ program
         process.exitCode = 1;
         return;
     }
-    const removed = runRetract(repo, { ...common, apply: true });
+    const removed = changed(runRetract(repo, { ...common, apply: true }));
     console.error(formatRetractions(removed, true));
+    const { spawnSync } = await import("./util/subprocess.js");
     const cliPath = fileURLToPath(import.meta.url);
     const initArgs = [cliPath, "init", repo, "-y", "--no-build"];
     if (opts.global === false)
@@ -1180,7 +1203,9 @@ brain
     .command("enable")
     .description("Enable local background mining, preserving cached rules from any old connection")
     .argument("[dir]", "target repo directory", ".")
-    .action((dir) => {
+    .action(async (dir) => {
+        const { configureLocalBrain, scheduleLocalBrain } = await import("./brain/local.js");
+        const { rewriteBrainSections } = await import("./brain/note.js");
         const repo = resolve(dir);
         const result = configureLocalBrain(repo, { background: true, contextDir: program.opts().dir });
         if (result.ruleCount) rewriteBrainSections(repo, homedir());
@@ -1193,7 +1218,8 @@ brain
     .alias("disconnect")
     .description("Stop automatic mining; preserve local notes and cached rules")
     .argument("[dir]", "target repo directory", ".")
-    .action((dir) => {
+    .action(async (dir) => {
+        const { configureLocalBrain } = await import("./brain/local.js");
         const result = configureLocalBrain(resolve(dir), { background: false });
         console.error(`✓ background mining disabled (${result.ruleCount} rules preserved)`);
     });
@@ -1202,6 +1228,7 @@ brain
     .description("Mine local history and docs with your configured model; append rules without a Brain server")
     .argument("[dir]", "target repo directory", ".")
     .action(async (dir) => {
+        const { mineLocalBrain } = await import("./brain/local.js");
         const result = await mineLocalBrain(resolve(dir), { contextDir: program.opts().dir });
         console.error(`brain: ${result.status}${result.total !== undefined ? ` (${result.added} added, ${result.total} rules)` : ""}`);
         if (result.error) console.error(result.error);
@@ -1245,8 +1272,10 @@ brain
         process.exitCode = 1;
         return;
     }
+    const { configureLocalBrain } = await import("./brain/local.js");
+    const { addRules, rewriteBrainSections } = await import("./brain/note.js");
     configureLocalBrain(repo);
-    const graph = loadGraphCached(contextDirFor(repo, program.opts().dir));
+    const graph = await queryGraph(repo);
     const res = addRules(repo, entries, graph);
     for (const r of res.rejected)
         console.error(`✗ ${r.error}${r.symbol ? ` (${r.symbol})` : ""}: ${r.rule}`);
@@ -1265,8 +1294,9 @@ brain
     .argument("[dir]", "target repo directory", ".")
     .option("--out <path>", "write the digest JSON to a file instead of stdout")
     .action(async (dir, opts) => {
+    const { buildLocalDigest } = await import("./brain/push.js");
     const repo = resolve(dir);
-    const graph = loadGraphCached(contextDirFor(repo, program.opts().dir));
+    const graph = await queryGraph(repo);
     if (!graph)
         console.error("· no graph yet — run `grafly build` first so symbols can anchor");
     const built = await buildLocalDigest(repo, graph, { autoApprove: true });
@@ -1293,12 +1323,15 @@ brain
     .option("--json", "machine-readable output")
     .action(async (dir, opts) => {
     const repo = resolve(dir);
+    const { brainStatus } = await import("./brain/connect.js");
+    const { localBrainState } = await import("./brain/local.js");
+    const { anchoredRules } = await import("./brain/attach.js");
     const { link, rules, fetchedAt } = brainStatus(repo);
     // Resolve every cached rule against the CURRENT graph, so the count of stale
     // rules is the real one rather than what was true at pull time. This is the
     // number worth surfacing: it says how far the codebase has drifted from what
     // the team decided.
-    const graph = loadGraphCached(contextDirFor(repo, program.opts().dir));
+    const graph = await queryGraph(repo);
     const applied = anchoredRules(rules, graph);
     const { checkCandidates } = await import("./brain/check-candidates.js");
     const candidates = checkCandidates(repo, rules);

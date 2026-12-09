@@ -26,6 +26,7 @@ import { readJson, writeJsonAtomic } from "../util/state.js";
 import { extractorStamp, pruneSidecars } from "./extract-cache.js";
 import { listSourceStats } from "./source-files.js";
 import { probeMaterialDrift } from "../materials/index.js";
+import { walkRepo } from "../ingest/fs.js";
 export const FINGERPRINT_PREFIX = "fingerprint";
 const FINGERPRINT_VERSION = 1;
 /** The identity this graft's prints are filed under. Unlike the extract memo, a
@@ -111,17 +112,19 @@ export function driftCount(d) {
  * `GRAFT_REFRESH=hash` skips the stat fast path and hashes every file, for the
  * rare tooling that rewrites content while preserving size and mtime.
  */
-export function probeDrift(root, outDir) {
+export function probeDrift(root, outDir, repoFiles) {
     const fp = readFingerprint(outDir);
     if (!fp)
         return null;
     const drift = { changed: [], added: [], removed: [] };
     const seen = new Set();
     const onlyDirs = fp.onlyDirs && fp.onlyDirs.length > 0 ? new Set(fp.onlyDirs) : undefined;
-    const materials = probeMaterialDrift(root, outDir, onlyDirs, alwaysHash());
+    // One enumeration (a `git ls-files` spawn) serves both the material and the source probe.
+    repoFiles ??= walkRepo(root);
+    const materials = probeMaterialDrift(root, outDir, onlyDirs, alwaysHash(), repoFiles);
     if (!materials) return null;
     for (const key of ["added", "changed", "removed"]) drift[key].push(...materials[key]);
-    for (const f of listSourceStats(root, outDir, undefined, onlyDirs, fp.extensions)) {
+    for (const f of listSourceStats(root, outDir, repoFiles, onlyDirs, fp.extensions)) {
         seen.add(f.rel);
         const print = fp.files[f.rel];
         if (!print) {

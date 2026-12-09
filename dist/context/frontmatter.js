@@ -1,9 +1,20 @@
-import matter from "gray-matter";
+import { createRequire } from "node:module";
 
-// Capture only data parsers; never mutate gray-matter's process-wide engines.
-const parseYaml = matter.engines.yaml.parse;
+const require = createRequire(import.meta.url);
+let matter, parseYaml;
+/** gray-matter (with js-yaml) takes ~35 ms to load and most commands never touch
+ * frontmatter, so it loads on first use. Capture only its data parsers; never
+ * mutate gray-matter's process-wide engines. */
+export function grayMatter() {
+    if (!matter) {
+        matter = require("gray-matter");
+        parseYaml = matter.engines.yaml.parse;
+    }
+    return matter;
+}
 const parseJson = JSON.parse;
 export function parseFrontmatter(content) {
+    const matter = grayMatter();
     // Engine options merge with defaults, so reject executable languages first.
     const input = content.replace(/^\uFEFF/, "");
     let language = "yaml";

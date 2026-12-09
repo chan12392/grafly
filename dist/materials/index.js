@@ -1,14 +1,14 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, extname, isAbsolute, join, posix, relative, sep } from "node:path";
 import { LlmFailureGate } from "../ai/failure.js";
-import { walkDir } from "../ingest/fs.js";
+import { walkRepo } from "../ingest/fs.js";
 import { materialKind } from "../ingest/material-types.js";
 import { filterByOnlyDirs } from "../graph/source-files.js";
 import { contentHash } from "../util/id.js";
 import { relPosix } from "../util/paths.js";
 import { isSensitivePath } from "../util/sensitive-path.js";
 import { openPdf } from "./pdf.js";
-import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs, readJson, writeJsonAtomic } from "../util/state.js";
+import { readJson, writeJsonAtomic } from "../util/state.js";
 
 const VERSION = 1;
 const CHUNK_CHARS = 4000;
@@ -29,9 +29,7 @@ export function readMaterials(outDir) {
     return { ...data, files: data.files.filter(file => !isSensitivePath(file.path)) };
 }
 export function listMaterialStats(root, outDir, repoFiles, onlyDirs) {
-    const files = repoFiles ?? walkDir(root, readIncludeDirs(root), {
-        followSubmodules: readFollowSubmodules(root), followNestedRepos: readFollowNestedRepos(root),
-    });
+    const files = repoFiles ?? walkRepo(root);
     return filterByOnlyDirs(files, root, onlyDirs).filter(path => {
         const rel = relative(outDir, path);
         return materialKind(path) && (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
@@ -42,12 +40,12 @@ export function listMaterialStats(root, outDir, repoFiles, onlyDirs) {
         } catch { return []; }
     });
 }
-export function probeMaterialDrift(root, outDir, onlyDirs, alwaysHash = false) {
+export function probeMaterialDrift(root, outDir, onlyDirs, alwaysHash = false, repoFiles) {
     const saved = readMaterials(outDir);
     if (!saved) return null;
     const previous = new Map(saved.files.map(f => [f.path, f]));
     const drift = { added: [], changed: [], removed: [] };
-    for (const file of listMaterialStats(root, outDir, undefined, onlyDirs)) {
+    for (const file of listMaterialStats(root, outDir, repoFiles, onlyDirs)) {
         const old = previous.get(file.rel);
         previous.delete(file.rel);
         if (!old) { drift.added.push(file.rel); continue; }
@@ -153,27 +151,44 @@ function codeLookup(graph) {
     }
     return { names, paths };
 }
+const PATH_RUN = /[\p{L}\p{N}_@./-]+/gu;
+const PATH_TOKEN = /(?:\.\.?\/)?[\p{L}\p{N}_@./-]+\.[a-zA-Z0-9]+/gu;
+/** Every PATH_TOKEN match in `text`, in order. A token never crosses a
+ * character outside PATH_RUN's class and always holds a dot, so only dotted
+ * runs are searched. Most runs are plain words, which PATH_TOKEN would
+ * otherwise scan forward and back from every starting letter. */
+function pathTokensOf(text) {
+    const tokens = [];
+    for (const run of text.match(PATH_RUN) ?? [])
+        if (run.includes(".")) tokens.push(...(run.match(PATH_TOKEN) ?? []));
+    return tokens;
+}
 function references(chunk, source, lookup) {
     const refs = new Map();
     const add = (node, evidence, confidence) => refs.set(node.id, {
         target: node.id, pointer: node.kind === "file" ? node.path : `${node.path}:${node.span}`, relation: "mentions", confidence, evidence,
     });
     const mentionedPaths = new Set();
-    const pathTokens = chunk.text.match(/(?:\.\.?\/)?[\p{L}\p{N}_@./-]+\.[a-zA-Z0-9]+/gu) ?? [];
+    const pathTokens = pathTokensOf(chunk.text);
     for (const match of chunk.text.matchAll(/!?\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))(?:\s+["'][^)]*["'])?\)/g)) {
         try { pathTokens.push(decodeURIComponent((match[1] ?? match[2]).split("#")[0])); } catch { /* malformed URL escapes are not paths */ }
     }
+    const dir = posix.dirname(source);
     for (const token of pathTokens) {
         const clean = token.replace(/^[./]+(?=\/)/, "");
-        for (const path of [token, posix.normalize(posix.join(posix.dirname(source), token)), clean]) {
-            if (!localPath(path) || !lookup.paths.has(path)) continue;
+        for (const path of [token, posix.normalize(posix.join(dir, token)), clean]) {
+            if (!lookup.paths.has(path) || !localPath(path)) continue;
             mentionedPaths.add(path);
             const fileNode = lookup.paths.get(path).find(n => n.kind === "file");
             if (fileNode) add(fileNode, token, chunk.method === "vision" ? "vision" : "path");
         }
     }
-    for (const name of new Set(chunk.text.match(/[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*/gu) ?? [])) {
-        let candidates = lookup.names.get(name) ?? [];
+    // Only names the graph knows can link; dedupe those alone, in first-mention order.
+    const linked = new Set();
+    for (const name of chunk.text.match(/[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*/gu) ?? []) {
+        let candidates = lookup.names.get(name);
+        if (!candidates || linked.has(name)) continue;
+        linked.add(name);
         if (candidates.length > 1) candidates = candidates.filter(n => mentionedPaths.has(n.path));
         // Ambiguous names stay unlinked; a mention never becomes a code call edge.
         if (candidates.length === 1) add(candidates[0], name, chunk.method === "vision" ? "vision" : "exact-name");

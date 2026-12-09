@@ -73,5 +73,5 @@ export declare function driftCount(d: Drift): number;
  * `GRAFT_REFRESH=hash` skips the stat fast path and hashes every file, for the
  * rare tooling that rewrites content while preserving size and mtime.
  */
-export declare function probeDrift(root: string, outDir: string): Drift | null;
+export declare function probeDrift(root: string, outDir: string, repoFiles?: string[]): Drift | null;
 export {};

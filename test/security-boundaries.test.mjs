@@ -243,6 +243,26 @@ test('catastrophic regular expressions are interrupted without hanging the calle
     assert.equal(result.status, 0, result.stderr || String(result.error));
 });
 
+test('PDF library and renderer loading do not count against the parsing budget', t => {
+    const root = fixture(t);
+    writeFileSync(join(root, 'package.json'), '{"type":"module"}');
+    for (const name of ['pdf.js', 'pdf-worker.js']) copyFileSync(resolve('dist/materials', name), join(root, name));
+    const spin = 'const end = Date.now() + 600; while (Date.now() < end) {}';
+    const pkg = join(root, 'node_modules/unpdf'), canvas = join(root, 'node_modules/@napi-rs/canvas');
+    mkdirSync(pkg, { recursive: true }); mkdirSync(canvas, { recursive: true });
+    writeFileSync(join(pkg, 'package.json'), '{"type":"module","exports":"./index.js"}');
+    writeFileSync(join(pkg, 'index.js'), 'export async function getResolvedPDFJS(){' + spin + '}'
+        + ' export async function getDocumentProxy(){ return { numPages: 1, getPage: async () => ({ getTextContent: async () => ({ items: [] }), getViewport: () => ({ width: 100, height: 100 }) }) }; }'
+        + ' export async function renderPageAsImage(pdf, page, o){ const c = await o.canvasImport(); return c.png; }');
+    writeFileSync(join(canvas, 'package.json'), '{"type":"module","exports":"./index.js"}');
+    writeFileSync(join(canvas, 'index.js'), spin + ' export const png = "rendered";');
+    const code = 'import assert from "node:assert/strict"; import {openPdf} from "./pdf.js";'
+        + ' const doc = await openPdf(new Uint8Array([1]), 300); const page = await doc.readPage(1, true); await doc.close();'
+        + ' assert.equal(page.png, "rendered");';
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 15000 });
+    assert.equal(result.status, 0, result.stderr || String(result.error));
+});
+
 test('PDF parsing is terminated even when a parser never yields', t => {
     const root = fixture(t);
     writeFileSync(join(root, 'package.json'), '{"type":"module"}');
