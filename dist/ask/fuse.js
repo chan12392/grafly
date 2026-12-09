@@ -75,18 +75,10 @@ export const HIGH_FLOOR = 0.5;
 function byScore(a, b) {
     return b.score - a.score || a.id.localeCompare(b.id);
 }
-/**
- * Partition by scope, rank within scope (input scores are already
- * per-scope-normalized), gate by soft federation, fuse by RRF:
- * `fused(id) = Σ 1/(K + rank_in_scope(id))`, then normalized so the top fused
- * doc is 1. Non-scoring docs (score ≤ 0) are dropped entirely.
- *
- * Degenerate cases degrade to current behavior: zero scoring docs → empty
- * result; exactly one scoring scope → its docs pass through in score order
- * with their ORIGINAL scores (no RRF re-scoring, no gate) — byte-for-byte the
- * single-corpus ranking the caller would have produced anyway.
- */
-export function fuseScopes(docs) {
+/** Group scoring docs by scope (best first), pass a lone scope through untouched,
+ * gate the rest by {@link PARTICIPATION_RATIO} of the best score, then rank what
+ * `accumulate` produces for the federated scopes, normalized so the top is 1. */
+function gateAndRank(docs, accumulate) {
     const byScope = new Map();
     for (const d of docs) {
         if (d.score <= 0)
@@ -101,6 +93,7 @@ export function fuseScopes(docs) {
         list.sort(byScore);
     if (byScope.size === 0)
         return { ranked: [], federated: [], alsoMatched: [] };
+    // One scoring scope: pass through untouched — byte-for-byte the single-scope ranking.
     if (byScope.size === 1) {
         const [scope, list] = byScope.entries().next().value;
         return {
@@ -121,25 +114,7 @@ export function fuseScopes(docs) {
         else
             alsoMatched.push({ scope, bestId: list[0].id });
     }
-    // RRF: each federated scope contributes 1/(K + rank) per doc; an id listed
-    // in more than one scope sums its contributions and is attributed to the
-    // scope where it ranked best.
-    const acc = new Map();
-    for (const scope of federated) {
-        byScope.get(scope).forEach((d, i) => {
-            const contribution = 1 / (RRF_K + i + 1);
-            const prev = acc.get(d.id);
-            if (!prev)
-                acc.set(d.id, { scope, score: contribution, bestRank: i });
-            else {
-                prev.score += contribution;
-                if (i < prev.bestRank) {
-                    prev.scope = scope;
-                    prev.bestRank = i;
-                }
-            }
-        });
-    }
+    const acc = accumulate(byScope, federated);
     let max = 0;
     for (const e of acc.values())
         if (e.score > max)
@@ -147,10 +122,45 @@ export function fuseScopes(docs) {
     const ranked = [...acc.entries()].map(([id, e]) => ({
         id,
         scope: e.scope,
-        score: e.score / max,
+        score: max > 0 ? e.score / max : 0,
     }));
     ranked.sort((a, b) => b.score - a.score || a.scope.localeCompare(b.scope) || a.id.localeCompare(b.id));
     return { ranked, federated, alsoMatched };
+}
+/**
+ * Partition by scope, rank within scope (input scores are already
+ * per-scope-normalized), gate by soft federation, fuse by RRF:
+ * `fused(id) = Σ 1/(K + rank_in_scope(id))`, then normalized so the top fused
+ * doc is 1. Non-scoring docs (score ≤ 0) are dropped entirely.
+ *
+ * Degenerate cases degrade to current behavior: zero scoring docs → empty
+ * result; exactly one scoring scope → its docs pass through in score order
+ * with their ORIGINAL scores (no RRF re-scoring, no gate) — byte-for-byte the
+ * single-corpus ranking the caller would have produced anyway.
+ */
+export function fuseScopes(docs) {
+    // RRF: each federated scope contributes 1/(K + rank) per doc; an id listed
+    // in more than one scope sums its contributions and is attributed to the
+    // scope where it ranked best.
+    return gateAndRank(docs, (byScope, federated) => {
+        const acc = new Map();
+        for (const scope of federated) {
+            byScope.get(scope).forEach((d, i) => {
+                const contribution = 1 / (RRF_K + i + 1);
+                const prev = acc.get(d.id);
+                if (!prev)
+                    acc.set(d.id, { scope, score: contribution, bestRank: i });
+                else {
+                    prev.score += contribution;
+                    if (i < prev.bestRank) {
+                        prev.scope = scope;
+                        prev.bestRank = i;
+                    }
+                }
+            });
+        }
+        return acc;
+    });
 }
 /**
  * Combine scopes whose scores are ALREADY comparable (shared corpus statistics
@@ -164,64 +174,20 @@ export function fuseScopes(docs) {
  * {@link fuseScopes}.
  */
 export function combineComparableScopes(docs) {
-    const byScope = new Map();
-    for (const d of docs) {
-        if (d.score <= 0)
-            continue;
-        const list = byScope.get(d.scope);
-        if (list)
-            list.push(d);
-        else
-            byScope.set(d.scope, [d]);
-    }
-    for (const list of byScope.values())
-        list.sort(byScore);
-    if (byScope.size === 0)
-        return { ranked: [], federated: [], alsoMatched: [] };
-    // One scoring scope: pass through untouched. Identical to the single-scope
-    // path by construction — the guarantee that a single-scope repo cannot move.
-    if (byScope.size === 1) {
-        const [scope, list] = byScope.entries().next().value;
-        return {
-            ranked: list.map((d) => ({ id: d.id, scope, score: d.score })),
-            federated: [scope],
-            alsoMatched: [],
-        };
-    }
-    // Gate on a real share of the best score in the repo. This is the same
-    // ratio check `fuseScopes` runs, but here it MEANS something: the scores
-    // being compared share a denominator.
-    const scopesByBest = [...byScope.entries()].sort((a, b) => b[1][0].score - a[1][0].score || a[0].localeCompare(b[0]));
-    const gate = PARTICIPATION_RATIO * scopesByBest[0][1][0].score;
-    const federated = [];
-    const alsoMatched = [];
-    for (const [scope, list] of scopesByBest) {
-        if (list[0].score >= gate)
-            federated.push(scope);
-        else
-            alsoMatched.push({ scope, bestId: list[0].id });
-    }
-    // An id can only belong to one scope (scope is a path prefix), but keep the
-    // defensive max so a duplicate cannot double-count or flip its attribution.
-    const acc = new Map();
-    for (const scope of federated) {
-        for (const d of byScope.get(scope)) {
-            const prev = acc.get(d.id);
-            if (!prev || d.score > prev.score)
-                acc.set(d.id, { scope, score: d.score });
+    // The gate is a real share of the repo's best score here: the scores share a
+    // denominator. An id can only belong to one scope (scope is a path prefix), but
+    // keep the defensive max so a duplicate cannot double-count or flip its attribution.
+    return gateAndRank(docs, (byScope, federated) => {
+        const acc = new Map();
+        for (const scope of federated) {
+            for (const d of byScope.get(scope)) {
+                const prev = acc.get(d.id);
+                if (!prev || d.score > prev.score)
+                    acc.set(d.id, { scope, score: d.score });
+            }
         }
-    }
-    let max = 0;
-    for (const e of acc.values())
-        if (e.score > max)
-            max = e.score;
-    const ranked = [...acc.entries()].map(([id, e]) => ({
-        id,
-        scope: e.scope,
-        score: max > 0 ? e.score / max : 0,
-    }));
-    ranked.sort((a, b) => b.score - a.score || a.scope.localeCompare(b.scope) || a.id.localeCompare(b.id));
-    return { ranked, federated, alsoMatched };
+        return acc;
+    });
 }
 /**
  * Multi-scope orchestration for `ask`'s symbol ranking: for each scope, score
