@@ -21,6 +21,7 @@
  */
 import { formatCruxMiss } from "../ai/crux.js";
 import { LlmFailureGate } from "../ai/failure.js";
+import { mapWithConcurrency } from "../util/concurrency.js";
 /** Cap on the stored crux: an over-long pick is trimmed to its leading slice. */
 const MAX_CRUX_LINES = 12;
 /** Files summarized at once. Each is an independent LLM call; order is preserved. */
@@ -170,19 +171,6 @@ export async function enrichGraph(nodes, prior, sources, opts = {}) {
     stats.skippedFiles = gate.skipped;
     stats.fatal = gate.fatal;
     return stats;
-}
-/** Run `fn` over `items` with at most `limit` in flight, preserving result order. */
-async function mapWithConcurrency(items, limit, fn) {
-    const results = new Array(items.length);
-    let next = 0;
-    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-        while (next < items.length) {
-            const i = next++;
-            results[i] = await fn(items[i], i);
-        }
-    });
-    await Promise.all(workers);
-    return results;
 }
 function cruxMissMessage(summarizer, fallback) {
     const miss = summarizer.lastMiss;

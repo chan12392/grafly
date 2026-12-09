@@ -9,7 +9,7 @@
 import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { contentHash } from "../util/id.js";
-import { collectBindings, goReceiverVarOf, resolveRecvType } from "./bindings.js";
+import { collectBindings, goReceiverTypeOf, goReceiverVarOf, resolveRecvType } from "./bindings.js";
 /**
  * Extension → the tree-sitter grammar that parses it, and the label a human expects
  * to see for it.
@@ -476,7 +476,7 @@ function walk(node, ctx, out, edges, minted) {
         // already set as ctx.enclosingClass. Only method nodes carry it — resolve.ts's
         // ownerMethod index is the sole consumer (see NodeV1.owner's doc comment).
         const owner = desc.kind === "method"
-            ? (isGoMethod ? (goReceiverType(node) ?? undefined) : (desc.owner ?? ctx.enclosingClass ?? undefined))
+            ? (isGoMethod ? (goReceiverTypeOf(node) ?? undefined) : (desc.owner ?? ctx.enclosingClass ?? undefined))
             : undefined;
         out.push({
             id,
@@ -526,7 +526,7 @@ function walk(node, ctx, out, edges, minted) {
         const enclosingClass = desc.kind === "class" || javaTypeDecl || kotlinTypeDecl || swiftTypeDecl
             ? desc.name
             : isGoMethod
-                ? goReceiverType(node)
+                ? goReceiverTypeOf(node)
                 : (desc.owner ?? ctx.enclosingClass);
         const childCtx = {
             ...ctx,
@@ -1305,7 +1305,7 @@ function describeGo(node, _ctx) {
         const name = node.childForFieldName("name")?.text;
         if (!name)
             return null;
-        const recv = goReceiverType(node);
+        const recv = goReceiverTypeOf(node);
         const body = node.childForFieldName("body");
         // Bare `name` (so `recv.Method()` calls resolve); receiver-qualified `idName`
         // (so the id is `file.go#Receiver.Method` and stays unique per receiver).
@@ -2051,16 +2051,6 @@ function swiftSuperClassName(node) {
         .find((c) => c.type === "user_type")
         ?.namedChildren.filter((c) => c.type === "type_identifier");
     return ids?.length ? ids[ids.length - 1].text : null;
-}
-/** The receiver's base type name for a Go method, unwrapping a pointer receiver
- * (`func (u *User) …` → `User`). Null if it can't be read. */
-function goReceiverType(node) {
-    const recv = node.childForFieldName("receiver"); // parameter_list
-    const param = recv?.namedChildren.find((c) => c.type === "parameter_declaration");
-    let type = param?.childForFieldName("type");
-    if (type?.type === "pointer_type")
-        type = type.namedChildren.at(-1) ?? null;
-    return type?.type === "type_identifier" ? type.text : null;
 }
 /** Go visibility: a symbol is exported iff its own name starts with an uppercase
  * letter. For a receiver-qualified method name, the own name is the part after the dot. */
