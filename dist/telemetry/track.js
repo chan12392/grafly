@@ -21,7 +21,7 @@ import { EVENTS } from './contract.js';
 import { enqueue } from './queue.js';
 import { telemetryOn } from './gate.js';
 import { installId, patchState, readState, repoId } from './identity.js';
-import { runningVersion } from '../upkeep.js';
+import { runningVersion } from '../update-check.js';
 /**
  * Which agent graft is running under, from the surface plus one env probe.
  *

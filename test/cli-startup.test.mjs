@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 test('package entrypoint loads the full CLI and preserves adjacent command registrations', () => {
@@ -30,4 +32,23 @@ test('retired HTML export flags fail during argument parsing', () => {
         assert.equal(result.status, 1, result.stderr);
         assert.match(result.stderr, message);
     }
+});
+
+test('commands outside the resident path load Brain, host setup and graph modules only on demand', () => {
+    // Walk the static import graph from cli.js; dynamic import() is deferred by design.
+    const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+    const seen = new Set();
+    const visit = (file) => {
+        if (seen.has(file)) return;
+        seen.add(file);
+        const text = readFileSync(file, 'utf8');
+        for (const [, spec] of text.matchAll(/^\s*(?:import|export)\s[^'"]*?from\s*['"](\.{1,2}\/[^'"]+)['"]/gm))
+            visit(join(dirname(file), spec));
+    };
+    visit(join(dist, 'cli.js'));
+    const loaded = [...seen].map(file => relative(dist, file).replaceAll('\\', '/'));
+    assert.ok(loaded.includes('search/commands.js'), 'walk reached the static graph');
+    const commandModules = ['hosts/init.js', 'hosts/plan.js', 'hosts/retract.js',
+        'ai/providers.js', 'claude/init.js', 'graph/workspace.js'];
+    assert.deepEqual(loaded.filter(path => path.startsWith('brain/') || commandModules.includes(path)), []);
 });
