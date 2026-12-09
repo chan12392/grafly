@@ -175,10 +175,22 @@ async function promptAsk(dir, args) {
     const remaining = Math.floor(deadline - performance.now());
     return remaining > 0 ? graftJson(dir, args, remaining) : null;
 }
-function checkStaleCount(dir) {
-    const r = graftJson(dir, withContextDirArg(dir, ['check', '.', '--json']), postEditCheckTimeout(dir));
-    const g = r?.graph ?? {};
-    return (g.changed?.length ?? 0) + (g.added?.length ?? 0) + (g.removed?.length ?? 0);
+/**
+ * Source files that drifted since the last build, for the statusline's "N stale".
+ * A stat probe against the build fingerprint (only suspect files are re-hashed)
+ * replaces a `grafly check` child that re-extracted every file: 3s here and past
+ * the hook budget on larger repos, on every edit. No fingerprint means unknown,
+ * reported as 0 so the statusline shows a plain "stale".
+ */
+async function checkStaleCount(dir) {
+    try {
+        const { probeDrift, driftCount } = await import('../graph/fingerprint.js');
+        const drift = probeDrift(dir, resolveContextDir(dir));
+        return drift ? driftCount(drift) : 0;
+    }
+    catch {
+        return 0;
+    }
 }
 function emit(eventName, additionalContext) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: eventName, additionalContext } }));
@@ -256,7 +268,7 @@ async function handlePostEdit(input, dir) {
     const file = editedFilePath(input, dir);
     if (!file || underGraft(dir, file))
         return;
-    patchStats(dir, { dirty: true, staleCount: checkStaleCount(dir), lastFile: basename(file) });
+    patchStats(dir, { dirty: true, staleCount: await checkStaleCount(dir), lastFile: basename(file) });
     const w = readWiring(dir);
     if (w) {
         const br = formatBlastRadius(w, file);
