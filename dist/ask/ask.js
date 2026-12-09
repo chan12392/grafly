@@ -1279,6 +1279,8 @@ function toTokens(chars) {
     return Math.round(chars / 4);
 }
 /** Render an {@link AskResult} as a compact markdown context pack. */
+/** Text output lists this many `related` pointers per hit; `--json` keeps them all. */
+const RELATED_SHOWN = 6;
 export function formatAsk(r) {
     const backend = r.searchBackend ? `; ${r.searchBackend.name}${r.searchBackend.fallback ? ` fallback: ${r.searchBackend.fallback}` : ""}` : "";
     const head = `grafly ask — "${r.query}"  (${r.mode}${backend})`;
@@ -1323,8 +1325,10 @@ export function formatAsk(r) {
             }
             if (h.snippet)
                 lines.push(`   ${h.snippet}`);
-            if (h.related?.length)
-                lines.push(`   related: ${h.related.join(", ")}`);
+            if (h.related?.length) {
+                const more = h.related.length - RELATED_SHOWN;
+                lines.push(`   related: ${h.related.slice(0, RELATED_SHOWN).join(", ")}${more > 0 ? ` (+${more} more; --json lists all)` : ""}`);
+            }
             if (h.code)
                 lines.push("", "```", h.code, "```");
             lines.push("");
