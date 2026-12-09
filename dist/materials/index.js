@@ -151,27 +151,44 @@ function codeLookup(graph) {
     }
     return { names, paths };
 }
+const PATH_RUN = /[\p{L}\p{N}_@./-]+/gu;
+const PATH_TOKEN = /(?:\.\.?\/)?[\p{L}\p{N}_@./-]+\.[a-zA-Z0-9]+/gu;
+/** Every PATH_TOKEN match in `text`, in order. A token never crosses a
+ * character outside PATH_RUN's class and always holds a dot, so only dotted
+ * runs are searched. Most runs are plain words, which PATH_TOKEN would
+ * otherwise scan forward and back from every starting letter. */
+function pathTokensOf(text) {
+    const tokens = [];
+    for (const run of text.match(PATH_RUN) ?? [])
+        if (run.includes(".")) tokens.push(...(run.match(PATH_TOKEN) ?? []));
+    return tokens;
+}
 function references(chunk, source, lookup) {
     const refs = new Map();
     const add = (node, evidence, confidence) => refs.set(node.id, {
         target: node.id, pointer: node.kind === "file" ? node.path : `${node.path}:${node.span}`, relation: "mentions", confidence, evidence,
     });
     const mentionedPaths = new Set();
-    const pathTokens = chunk.text.match(/(?:\.\.?\/)?[\p{L}\p{N}_@./-]+\.[a-zA-Z0-9]+/gu) ?? [];
+    const pathTokens = pathTokensOf(chunk.text);
     for (const match of chunk.text.matchAll(/!?\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))(?:\s+["'][^)]*["'])?\)/g)) {
         try { pathTokens.push(decodeURIComponent((match[1] ?? match[2]).split("#")[0])); } catch { /* malformed URL escapes are not paths */ }
     }
+    const dir = posix.dirname(source);
     for (const token of pathTokens) {
         const clean = token.replace(/^[./]+(?=\/)/, "");
-        for (const path of [token, posix.normalize(posix.join(posix.dirname(source), token)), clean]) {
-            if (!localPath(path) || !lookup.paths.has(path)) continue;
+        for (const path of [token, posix.normalize(posix.join(dir, token)), clean]) {
+            if (!lookup.paths.has(path) || !localPath(path)) continue;
             mentionedPaths.add(path);
             const fileNode = lookup.paths.get(path).find(n => n.kind === "file");
             if (fileNode) add(fileNode, token, chunk.method === "vision" ? "vision" : "path");
         }
     }
-    for (const name of new Set(chunk.text.match(/[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*/gu) ?? [])) {
-        let candidates = lookup.names.get(name) ?? [];
+    // Only names the graph knows can link; dedupe those alone, in first-mention order.
+    const linked = new Set();
+    for (const name of chunk.text.match(/[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*/gu) ?? []) {
+        let candidates = lookup.names.get(name);
+        if (!candidates || linked.has(name)) continue;
+        linked.add(name);
         if (candidates.length > 1) candidates = candidates.filter(n => mentionedPaths.has(n.path));
         // Ambiguous names stay unlinked; a mention never becomes a code call edge.
         if (candidates.length === 1) add(candidates[0], name, chunk.method === "vision" ? "vision" : "exact-name");
