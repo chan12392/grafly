@@ -8,9 +8,8 @@
  */
 import { statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
-import { walkDir } from "../ingest/fs.js";
+import { walkRepo } from "../ingest/fs.js";
 import { relPosix } from "../util/paths.js";
-import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs } from "../util/state.js";
 import { languageOf, depthExtensions } from "./extract.js";
 import { genericLangOf, genericExtensions } from "./generic.js";
 import { containerLangOf, containerExtensions } from "./container.js";
@@ -56,10 +55,7 @@ export function filterByOnlyDirs(files, root, onlyDirs) {
         return [...onlyDirs].some((d) => rel === d || rel.startsWith(`${d}/`));
     });
 }
-export function listSourceFiles(root, outDir, repoFiles = walkDir(root, readIncludeDirs(resolve(root)), {
-    followSubmodules: readFollowSubmodules(resolve(root)),
-    followNestedRepos: readFollowNestedRepos(resolve(root)),
-}), onlyDirs, extensions) {
+export function listSourceFiles(root, outDir, repoFiles = walkRepo(root), onlyDirs, extensions) {
     const selected = normalizeExtensions(extensions);
     // A file is a source file if a depth-tier grammar (languageOf), a breadth-tier
     // grammar (genericLangOf) or a container (containerLangOf) claims its extension.

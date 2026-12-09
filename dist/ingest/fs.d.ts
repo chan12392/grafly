@@ -76,3 +76,5 @@ export declare function canonicalWalkRoot(dir: string): string;
  * path, and the filesystem walk still requires `Dirent.isFile` / `isDirectory`.
  */
 export declare function walkDir(dir: string, includes?: ReadonlySet<string>, opts?: WalkOptions): string[];
+/** {@link walkDir} with the repository's persisted directory and submodule choices. */
+export declare function walkRepo(root: string): string[];

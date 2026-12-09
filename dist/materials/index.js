@@ -1,14 +1,14 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, extname, isAbsolute, join, posix, relative, sep } from "node:path";
 import { LlmFailureGate } from "../ai/failure.js";
-import { walkDir } from "../ingest/fs.js";
+import { walkRepo } from "../ingest/fs.js";
 import { materialKind } from "../ingest/material-types.js";
 import { filterByOnlyDirs } from "../graph/source-files.js";
 import { contentHash } from "../util/id.js";
 import { relPosix } from "../util/paths.js";
 import { isSensitivePath } from "../util/sensitive-path.js";
 import { openPdf } from "./pdf.js";
-import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs, readJson, writeJsonAtomic } from "../util/state.js";
+import { readJson, writeJsonAtomic } from "../util/state.js";
 
 const VERSION = 1;
 const CHUNK_CHARS = 4000;
@@ -29,9 +29,7 @@ export function readMaterials(outDir) {
     return { ...data, files: data.files.filter(file => !isSensitivePath(file.path)) };
 }
 export function listMaterialStats(root, outDir, repoFiles, onlyDirs) {
-    const files = repoFiles ?? walkDir(root, readIncludeDirs(root), {
-        followSubmodules: readFollowSubmodules(root), followNestedRepos: readFollowNestedRepos(root),
-    });
+    const files = repoFiles ?? walkRepo(root);
     return filterByOnlyDirs(files, root, onlyDirs).filter(path => {
         const rel = relative(outDir, path);
         return materialKind(path) && (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
@@ -42,12 +40,12 @@ export function listMaterialStats(root, outDir, repoFiles, onlyDirs) {
         } catch { return []; }
     });
 }
-export function probeMaterialDrift(root, outDir, onlyDirs, alwaysHash = false) {
+export function probeMaterialDrift(root, outDir, onlyDirs, alwaysHash = false, repoFiles) {
     const saved = readMaterials(outDir);
     if (!saved) return null;
     const previous = new Map(saved.files.map(f => [f.path, f]));
     const drift = { added: [], changed: [], removed: [] };
-    for (const file of listMaterialStats(root, outDir, undefined, onlyDirs)) {
+    for (const file of listMaterialStats(root, outDir, repoFiles, onlyDirs)) {
         const old = previous.get(file.rel);
         previous.delete(file.rel);
         if (!old) { drift.added.push(file.rel); continue; }
