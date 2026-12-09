@@ -5,11 +5,8 @@ import { join, basename, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { readWiring } from './stats.js';
 import { formatBlastRadius, incomingEdges, relevantRetrieval, formatOrientation } from './format.js';
-import { indexFreshness, staleBanner } from '../context/check.js';
 import { patchStats, readStats, acquireLock, readSession, writeSession, resolveContextDir } from './state.js';
 import { graftCliPath, claudeScriptPath } from './paths.js';
-import { runUpkeep } from '../upkeep-run.js';
-import { flushClosedSessions, summarizeSession } from '../telemetry/sessions.js';
 import { hasSavingsTally, stopTurn } from './tally.js';
 import { scopeOf, scopesOfGraph } from '../graph/scopes.js';
 import { hasGraflyIndex } from '../graph/root.js';
@@ -437,9 +434,13 @@ export async function main(event, { autoDeepScheduled = false } = {}) {
         // an older graft, and pick up any cached "newer version on npm" answer.
         // background:false — a hook must never touch the network; the CLI
         // fills that cache, this only reads it.
+        // Session start is the only event that needs upkeep and freshness; loading them here keeps
+        // the per-tool-call events (tool-savings, post-edit) from paying for their imports.
+        const { runUpkeep } = await import('../upkeep-run.js');
         const upkeep = runUpkeep(dir, undefined, { background: false }).lines;
         // Roll up any session that ended since we were last here. Queue-only — the
         // hook still touches no network; the CLI sends it later.
+        const { flushClosedSessions } = await import('../telemetry/sessions.js');
         flushClosedSessions(dir);
         // INDEX.md's presence is the "indexed here" signal; its content no
         // longer ships — the orientation is one stable line (format.js), so a
@@ -447,6 +448,7 @@ export async function main(event, { autoDeepScheduled = false } = {}) {
         // folder still gets any upkeep nudge on its own.
         const contextDir = resolveContextDir(dir);
         if (existsSync(join(contextDir, 'INDEX.md'))) {
+            const { indexFreshness, staleBanner } = await import('../context/check.js');
             const orientation = formatOrientation(staleBanner(indexFreshness(dir, { contextDir })) ?? undefined);
             const context = upkeep.length ? `${upkeep.join('\n')}\n\n${orientation}` : orientation;
             if (startup.claimStartup(contextDir, input, context)) emit('SessionStart', context);
@@ -476,6 +478,7 @@ export async function main(event, { autoDeepScheduled = false } = {}) {
     // skip it). Attributed to Cursor. The idle sweep stays on Claude's
     // session-start, whose Stop fires per turn and so has no real end signal.
     if (event === 'cursor-session-end') {
+        const { summarizeSession } = await import('../telemetry/sessions.js');
         summarizeSession(dir, cursorSessionId(input), { host: 'cursor' });
         return;
     }
