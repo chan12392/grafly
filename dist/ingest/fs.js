@@ -208,7 +208,10 @@ function gitVisibleFiles(dir, includes, opts = {}, traversal) {
         });
     }
     const out = new Set();
+    const venvs = venvPrefixes([...entries.keys()], includes);
     for (const [rel, entry] of entries) {
+        if (insideAny(rel, venvs))
+            continue;
         const abs = resolve(root, rel);
         // Filter against the original superproject path. Otherwise a submodule
         // mounted at vendor/ or build/ would bypass the parent's skip policy when
@@ -268,8 +271,10 @@ function gitVisibleFilesShallow(root, includes) {
     if (result.status !== 0 || result.error || typeof result.stdout !== "string")
         return null;
     const out = [];
-    for (const rel of result.stdout.split("\0")) {
-        if (!rel || skippedPath(rel, includes))
+    const rels = result.stdout.split("\0");
+    const venvs = venvPrefixes(rels, includes);
+    for (const rel of rels) {
+        if (!rel || skippedPath(rel, includes) || insideAny(rel, venvs))
             continue;
         const abs = resolve(root, rel);
         try {
@@ -292,6 +297,36 @@ function gitVisibleFilesShallow(root, includes) {
 function skippedPath(path, includes) {
     return path.replace(/\\/g, "/").split("/").some((segment) => shouldSkipDir(segment, includes));
 }
+/** Marker file every Python virtual environment carries at its root (PEP 405). */
+export const VENV_MARKER = "pyvenv.cfg";
+/**
+ * Directories (relative, `/`-separated, trailing `/`) that hold a Python virtual
+ * environment: the parent of every listed `pyvenv.cfg`. A venv is installed
+ * packages, never hand-written source, but it is often neither named `venv` nor
+ * gitignored (`qa-artifacts/release-py311/`), so the name-based SKIP_DIRS misses
+ * it and Deep pays one LLM call per site-package file. `--include-dir <name>` of
+ * the environment's directory name restores it, like any SKIP_DIRS entry.
+ */
+function venvPrefixes(rels, includes) {
+    const out = [];
+    for (const raw of rels) {
+        const rel = raw.replace(/\\/g, "/");
+        const slash = rel.lastIndexOf("/");
+        if (slash <= 0 || rel.slice(slash + 1).toLowerCase() !== VENV_MARKER)
+            continue;
+        const dir = rel.slice(0, slash);
+        if (includes?.has(dir.slice(dir.lastIndexOf("/") + 1)))
+            continue;
+        out.push(dir + "/");
+    }
+    return out;
+}
+function insideAny(rel, prefixes) {
+    if (!prefixes.length)
+        return false;
+    const p = rel.replace(/\\/g, "/");
+    return prefixes.some((d) => p.startsWith(d));
+}
 function walkFilesystem(dir, includes) {
     const out = [];
     const pending = [dir];
@@ -303,6 +338,8 @@ function walkFilesystem(dir, includes) {
         const full = join(current, entry.name);
         if (entry.isDirectory()) {
             if (shouldSkipDir(entry.name, includes))
+                continue;
+            if (!includes?.has(entry.name) && existsSync(join(full, VENV_MARKER)))
                 continue;
             pending.push(full);
         }

@@ -8,7 +8,7 @@
  * timestamps, so rebuilding an unchanged repo produces a byte-identical file and
  * git diffs stay minimal.
  */
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { readJson } from "../util/state.js";
@@ -42,7 +42,14 @@ export function readGraph(path) {
         return null;
     }
 }
-export function writeGraph(graph, outDir) {
+/**
+ * `opts.traverse === "touch"` keeps the existing sidecar and only bumps its mtime
+ * past the new wiring.json. Valid only when the caller knows the node/edge set and
+ * the projected fields are unchanged since the sidecar was written — the crux
+ * checkpoints, which rewrite summaries in place, are that case. Re-projecting an
+ * identical sidecar there doubled every checkpoint's bytes on large graphs.
+ */
+export function writeGraph(graph, outDir, opts = {}) {
     const sorted = {
         ...graph,
         nodes: [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id)).map(stripBodyText),
@@ -65,7 +72,10 @@ export function writeGraph(graph, outDir) {
     try {
         writeFileSync(tmp, JSON.stringify(sorted, null, 2) + "\n", { flag: 'wx' });
         renameSync(tmp, path);
-        writeTraverseAtomic(sorted, traversePath(outDir));
+        if (opts.traverse === "touch")
+            touchTraverse(sorted, traversePath(outDir), path);
+        else
+            writeTraverseAtomic(sorted, traversePath(outDir));
     }
     catch (e) {
         try {
@@ -86,6 +96,19 @@ function traverseNode(n) {
     if (n.chars !== undefined)
         out.chars = n.chars;
     return out;
+}
+function touchTraverse(sorted, path, wiring) {
+    try {
+        // loadTraverseCached trusts the sidecar only when its mtime >= wiring.json's.
+        // The rename stamps wiring.json at sub-millisecond precision while Date.now()
+        // is whole milliseconds, so "now" can land just below it in the same tick:
+        // round past the wiring mtime instead.
+        const at = Math.max(Date.now(), Math.ceil(statSync(wiring).mtimeMs) + 1) / 1000;
+        utimesSync(path, at, at);
+    }
+    catch {
+        writeTraverseAtomic(sorted, path); // missing sidecar: write it after all
+    }
 }
 /** Same temp+rename discipline as the wiring write above — a killed --deep
  * checkpoint must not leave a half-written sidecar behind. */

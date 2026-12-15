@@ -32,6 +32,13 @@ const DEFAULT_CONCURRENCY = 5;
 function checkpointMs() {
     return Number(process.env.GRAFLY_CRUX_CHECKPOINT_MS ?? process.env.GRAFT_CRUX_CHECKPOINT_MS ?? 15000);
 }
+/** Without an explicit interval, a flush may take at most 1/CHECKPOINT_COST_RATIO of
+ * wall time: the interval grows to this multiple of the last flush's duration. On a
+ * 59k-node graph each flush rewrote ~140 MB every 15 s for a ten-hour Deep pass. */
+export const CHECKPOINT_COST_RATIO = 20;
+function explicitCheckpointMs() {
+    return process.env.GRAFLY_CRUX_CHECKPOINT_MS !== undefined || process.env.GRAFT_CRUX_CHECKPOINT_MS !== undefined;
+}
 export async function enrichGraph(nodes, prior, sources, opts = {}) {
     const stats = {
         cached: 0,
@@ -90,7 +97,9 @@ export async function enrichGraph(nodes, prior, sources, opts = {}) {
     const files = [...byFile.keys()];
     const limit = Math.max(1, opts.concurrency ?? DEFAULT_CONCURRENCY);
     let done = 0;
-    const flushEvery = checkpointMs();
+    const baseFlush = checkpointMs();
+    const adaptive = !explicitCheckpointMs();
+    let flushEvery = baseFlush;
     let lastCheckpoint = Date.now();
     // Shared with the concept pass (`context/build.ts`), so both agree on when a
     // provider has stopped working. Counted across the whole pass, not per worker:
@@ -163,8 +172,11 @@ export async function enrichGraph(nodes, prior, sources, opts = {}) {
         // has already computed (#128). Throttled by wall-clock; the caller's checkpoint
         // writes wiring.json atomically, and the next run folds it back in by body_hash.
         if (opts.checkpoint && Date.now() - lastCheckpoint >= flushEvery) {
-            lastCheckpoint = Date.now();
+            const started = Date.now();
             opts.checkpoint();
+            lastCheckpoint = Date.now();
+            if (adaptive)
+                flushEvery = Math.max(baseFlush, (lastCheckpoint - started) * CHECKPOINT_COST_RATIO);
         }
     });
     stats.failedFiles = gate.failed;
