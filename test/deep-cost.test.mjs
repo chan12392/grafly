@@ -51,10 +51,13 @@ test('writeGraph traverse "touch" keeps the sidecar bytes and leaves it fresh', 
     const g = graph();
     writeGraph(g, out);
     const before = readFileSync(traversePath(out), 'utf8');
-    g.nodes[0].summary = 'new summary';
-    writeGraph(g, out, { traverse: 'touch' });
+    // Repeat: a same-millisecond flush is what exposed whole-ms touch times on CI.
+    for (let i = 0; i < 50; i++) {
+        g.nodes[0].summary = `new summary ${i}`;
+        writeGraph(g, out, { traverse: 'touch' });
+        assert.ok(statSync(traversePath(out)).mtimeMs >= statSync(wiringPath(out)).mtimeMs, `sidecar must not look stale (flush ${i})`);
+    }
     assert.equal(readFileSync(traversePath(out), 'utf8'), before);
-    assert.ok(statSync(traversePath(out)).mtimeMs >= statSync(wiringPath(out)).mtimeMs, 'sidecar must not look stale');
     assert.match(readFileSync(wiringPath(out), 'utf8'), /new summary/);
 });
 

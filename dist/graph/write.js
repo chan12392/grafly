@@ -8,7 +8,7 @@
  * timestamps, so rebuilding an unchanged repo produces a byte-identical file and
  * git diffs stay minimal.
  */
-import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { readJson } from "../util/state.js";
@@ -73,7 +73,7 @@ export function writeGraph(graph, outDir, opts = {}) {
         writeFileSync(tmp, JSON.stringify(sorted, null, 2) + "\n", { flag: 'wx' });
         renameSync(tmp, path);
         if (opts.traverse === "touch")
-            touchTraverse(sorted, traversePath(outDir));
+            touchTraverse(sorted, traversePath(outDir), path);
         else
             writeTraverseAtomic(sorted, traversePath(outDir));
     }
@@ -97,10 +97,14 @@ function traverseNode(n) {
         out.chars = n.chars;
     return out;
 }
-function touchTraverse(sorted, path) {
+function touchTraverse(sorted, path, wiring) {
     try {
-        const now = new Date();
-        utimesSync(path, now, now);
+        // loadTraverseCached trusts the sidecar only when its mtime >= wiring.json's.
+        // The rename stamps wiring.json at sub-millisecond precision while Date.now()
+        // is whole milliseconds, so "now" can land just below it in the same tick:
+        // round past the wiring mtime instead.
+        const at = Math.max(Date.now(), Math.ceil(statSync(wiring).mtimeMs) + 1) / 1000;
+        utimesSync(path, at, at);
     }
     catch {
         writeTraverseAtomic(sorted, path); // missing sidecar: write it after all
