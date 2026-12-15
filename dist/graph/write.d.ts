@@ -14,4 +14,7 @@ export declare function traversePath(outDir: string): string;
  * file is absent or unparseable (a fresh build, or a corrupt file we'll replace).
  */
 export declare function readGraph(path: string): GraphV1 | null;
-export declare function writeGraph(graph: GraphV1, outDir: string): string;
+export declare function writeGraph(graph: GraphV1, outDir: string, opts?: {
+    /** "touch": keep the current sidecar and bump its mtime (unchanged node/edge set only). */
+    traverse?: "write" | "touch";
+}): string;

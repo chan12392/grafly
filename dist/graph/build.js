@@ -247,13 +247,16 @@ export async function buildGraph(dir, opts = {}) {
     // Read BEFORE the first checkpoint can overwrite wiring.json.
     const prior = readGraph(wiringPath(outDir));
     const priorById = new Map((prior?.nodes ?? []).map((n) => [n.id, n]));
+    let sidecarWritten = false;
     const meaning = await enrichGraph(nodes, priorById, sources, {
         summarizer: opts.summarizer,
         concurrency: opts.concurrency,
         onProgress: ({ index, total, node }) => opts.onProgress?.({ phase: "enrich", index, total, file: node }),
         // Periodic durability flush of partial crux; the next run folds it back in by
         // body_hash, so an interrupted --deep run never repays the crux it computed.
-        checkpoint: () => writeGraph(graph, outDir),
+        // The first flush writes the traversal sidecar for this build's node/edge set;
+        // later ones only touch it, since crux never changes the projected fields.
+        checkpoint: () => { writeGraph(graph, outDir, { traverse: sidecarWritten ? "touch" : "write" }); sidecarWritten = true; },
     });
     errors.push(...meaning.errors);
     // Opt-in compiler-grade enrichment (adds lsp_resolved call edges in place).

@@ -2,6 +2,9 @@
 export declare const SKIP_DIRS: Set<string>;
 /** Files above this size are generated/vendored in practice, not hand-written code. */
 export declare const MAX_FILE_BYTES = 1000000;
+/** Marker file every Python virtual environment carries at its root (PEP 405);
+ * a directory holding it is skipped like a SKIP_DIRS entry. */
+export declare const VENV_MARKER = "pyvenv.cfg";
 /**
  * Whether a directory named `name` should be skipped when walking a repo tree:
  * any dot-prefixed directory (`.git`, `.github`, `.vscode`, ...) or one of

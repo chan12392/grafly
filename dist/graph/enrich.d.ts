@@ -58,4 +58,7 @@ export interface EnrichStats {
      * do not set this. The reason is what `graft build --deep` exits non-zero with. */
     fatal?: string;
 }
+/** Without an explicit GRAFLY_CRUX_CHECKPOINT_MS, the flush interval grows to this
+ * multiple of the last flush's duration (flushes take at most 1/20 of wall time). */
+export declare const CHECKPOINT_COST_RATIO = 20;
 export declare function enrichGraph(nodes: NodeV1[], prior: Map<string, NodeV1>, sources: Map<string, string>, opts?: EnrichOptions): Promise<EnrichStats>;
