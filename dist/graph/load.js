@@ -48,12 +48,28 @@ function loadCached(cache, path, parse, onParse) {
     }
     const cached = cache.get(path);
     if (cached && cached.mtimeMs === st.mtimeMs && cached.ctimeMs === st.ctimeMs && cached.ino === st.ino && cached.size === st.size) {
+        cached.used = Date.now();
         return cached.value;
     }
     onParse();
     const value = parse();
-    cache.set(path, { ...st, value });
+    cache.set(path, { ...st, value, used: Date.now() });
     return value;
+}
+/** How long the resident service keeps a parsed graph nobody has asked for. */
+export const GRAPH_IDLE_MS = 5 * 60 * 1000;
+/** Drop parsed graphs and sidecars idle for `maxIdleMs`; returns how many were dropped.
+ * Without this a long-lived process keeps every repository it has ever served. */
+export function dropIdleGraphs(maxIdleMs = GRAPH_IDLE_MS, now = Date.now()) {
+    let dropped = 0;
+    for (const cache of [graphCache, askIndexCache, traverseCache])
+        for (const [path, entry] of cache) {
+            if (now - entry.used < maxIdleMs)
+                continue;
+            cache.delete(path);
+            dropped++;
+        }
+    return dropped;
 }
 /** Cached `readGraph(wiringPath(outDir))` — same null-on-missing/unparseable
  * semantics, re-reads only when the wiring file's `(mtimeMs, size)` changed.

@@ -54,6 +54,23 @@ export function shouldSkipDir(name, includes) {
         return false;
     return SKIP_DIRS.has(name);
 }
+/** Directories bundlers write content-hashed chunks into. */
+const BUNDLE_DIR = /^(?:assets|chunks|static)$/i;
+/** `pixi-BuISOEwt.js`: a name, then an 8-character hash with a digit or an inner capital,
+ * which a plain or capitalized word (`icon-Download.js`) lacks. */
+const HASHED_FILE = /[-.](?=[\w-]*\d|[\w-]+[A-Z])[\w-]{8}\.(?:js|mjs|cjs|css)$/;
+/**
+ * Whether a root-relative path is bundler output that sits outside a `dist`-like
+ * directory, such as a built app copied into a design folder. One such folder put
+ * 1,927 minified chunks (99% of its graph) in front of 85 real files. Both the
+ * directory and the hashed name must match: the name alone also hits hand-written
+ * files. `--include-dir assets` (the matching directory's name) keeps them.
+ */
+export function isBundledAsset(path, includes) {
+    const segments = path.replace(/\\/g, "/").split("/");
+    return HASHED_FILE.test(segments.pop()) &&
+        segments.some((name) => BUNDLE_DIR.test(name) && !includes?.has(name));
+}
 /**
  * Directory `walkDir` actually enumerates.
  *
@@ -127,7 +144,8 @@ function remapWalkPaths(requested, canonical, files) {
 export function walkDir(dir, includes, opts = {}) {
     const requested = resolve(dir);
     const root = canonicalWalkRoot(requested);
-    const files = gitVisibleFiles(root, includes, opts) ?? walkFilesystem(root, includes);
+    const files = (gitVisibleFiles(root, includes, opts) ?? walkFilesystem(root, includes))
+        .filter((file) => !isBundledAsset(relative(root, file), includes));
     return remapWalkPaths(requested, root, files);
 }
 /** {@link walkDir} with the repository's persisted directory and submodule choices:

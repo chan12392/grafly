@@ -119,6 +119,7 @@ linker are required), then use `grafly daemon start`, `status`, `stop` or `resta
 Stop before rebuilding the native module, then restart after updating Grafly.
 The service closes a repository's index after five idle minutes, so on Windows the
 repository can be moved or deleted again; rebuild the module once to get this.
+Parsed graphs unused for five minutes are dropped from memory as well.
 The Windows installer builds
 a missing module automatically.
 

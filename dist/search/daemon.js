@@ -6,11 +6,17 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { closeIdleEmbedded, embeddedBinding } from "./embedded.js";
 import { packageRoot, searchHome, searchEndpoint, searchConfig, serviceRequest, parseResidentRequest, requestEnv } from "./client.js";
 import { residentCommands, residentFeatures } from "./commands.js";
 import { codeStamp } from "../util/code-stamp.js";
 
+function collectGarbage() {
+    setFlagsFromString("--expose-gc");
+    runInNewContext("gc")();
+}
 export async function serveSearch({ stdio = false } = {}) {
     const home = searchHome(), endpoint = searchEndpoint();
     mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -36,7 +42,7 @@ export async function serveSearch({ stdio = false } = {}) {
     let queue = Promise.resolve(), queries = 0, stopping = false, tunnel, retry, activeCommand = null;
     const started = Date.now();
     const { executeSearch } = await import("./request.js");
-    const { __parseCount } = await import("../graph/load.js");
+    const { __parseCount, dropIdleGraphs } = await import("../graph/load.js");
     const config = searchConfig();
     // Fail visibly at startup, rather than silently claiming an embedded engine
     // while every query actually falls back to the old JS implementation.
@@ -108,11 +114,15 @@ export async function serveSearch({ stdio = false } = {}) {
     });
     let input;
     // Readers idle for a while are closed so the repositories they map can be moved or deleted.
-    const idleReaders = config.xerjUrl === "embedded" ? setInterval(() => closeIdleEmbedded(), 60000) : null;
-    idleReaders?.unref();
+    // Parsed graphs go too; an idle V8 does not collect them by itself, so ask it to.
+    const idleCaches = setInterval(() => {
+        if (config.xerjUrl === "embedded") closeIdleEmbedded();
+        if (dropIdleGraphs() && !activeCommand) collectGarbage();
+    }, 60000);
+    idleCaches.unref();
     function shutdown() {
         stopping = true;
-        clearInterval(idleReaders);
+        clearInterval(idleCaches);
         clearTimeout(retry);
         tunnel?.kill();
         input?.close();
