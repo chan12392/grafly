@@ -26,6 +26,9 @@ export declare const VENV_MARKER = "pyvenv.cfg";
  * dot-prefixed directory is out of scope.
  */
 export declare function shouldSkipDir(name: string, includes?: ReadonlySet<string>): boolean;
+/** Whether a root-relative path is a content-hashed bundler chunk in an `assets`,
+ * `chunks` or `static` directory; a directory named in `includes` is kept. */
+export declare function isBundledAsset(path: string, includes?: ReadonlySet<string>): boolean;
 /**
  * Recursively list all files under a directory. Skips dot-directories,
  * dependency/build directories (node_modules, dist, …) not named in

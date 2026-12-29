@@ -34,3 +34,7 @@ export declare function loadTraverseCached(outDir: string): GraphV1 | null;
  * therefore invalidate explicitly rather than trust the clock.
  */
 export declare function invalidateGraphCaches(outDir: string): void;
+/** How long the resident service keeps a parsed graph nobody has asked for. */
+export declare const GRAPH_IDLE_MS: number;
+/** Drop parsed graphs and sidecars idle for `maxIdleMs`; returns how many were dropped. */
+export declare function dropIdleGraphs(maxIdleMs?: number, now?: number): number;
